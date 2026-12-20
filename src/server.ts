@@ -19,7 +19,7 @@ import { lavalink } from "./lavalink/client.js";
 import { extractVideoId } from "./providers/youtubeStream.js";
 import { warmYtDlp, ytDlpStatus } from "./providers/ytDlpWorker.js";
 import { importSpotifyPlaylist } from "./providers/spotifyImport.js";
-import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
+import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, updateCachedUser, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
 import { z } from "zod";
@@ -1298,6 +1298,7 @@ export async function buildServer() {
     }
     const before = await prisma.user.findUnique({ where: { id: r.user!.id }, select: { profileImage: true } });
     await prisma.user.update({ where: { id: r.user!.id }, data: { profileImage: url } });
+    updateCachedUser(r.user!.id, { profileImage: url });
     await removeAvatar(before?.profileImage);
     return { profileImage: url };
   });
@@ -1305,6 +1306,7 @@ export async function buildServer() {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     const before = await prisma.user.findUnique({ where: { id: r.user!.id }, select: { profileImage: true } });
     await prisma.user.update({ where: { id: r.user!.id }, data: { profileImage: null } });
+    updateCachedUser(r.user!.id, { profileImage: null });
     await removeAvatar(before?.profileImage);
     return { profileImage: null };
   });

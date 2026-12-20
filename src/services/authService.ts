@@ -97,6 +97,11 @@ export async function getUserBySessionToken(token: string) {
   return { user, sessionId: session.id };
 }
 
+/** Keeps signed-in sessions in step after a profile change, so the next request sees it. */
+export function updateCachedUser(userId: string, patch: Partial<PublicUser>) {
+  for (const hit of sessionCache.values()) if (hit.user.id === userId) hit.user = { ...hit.user, ...patch };
+}
+
 export async function logoutByToken(token: string) {
   const tokenHash = hashToken(token);
   sessionCache.delete(tokenHash);
