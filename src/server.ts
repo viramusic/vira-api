@@ -12,6 +12,7 @@ import { getSimilarTracks, searchTracks, searchArtists, searchAlbums } from "./s
 import { Readable } from "node:stream";
 import { findMusicVideo, getVideoStreams, openMedia } from "./services/videoService.js";
 import { cached } from "./cache/cache.js";
+import { isNewer, latestRelease, openRelease } from "./services/updateService.js";
 import { mapLavalinkTrack } from "./providers/lavalink.js";
 import { getTrackById, resolvePlayback } from "./services/resolveService.js";
 import { lavalink } from "./lavalink/client.js";
@@ -441,6 +442,35 @@ export async function buildServer() {
   app.get("/api/v1/video/:videoId/picture", (req, reply) => sendMedia(req, reply, async (id, fresh) => (await getVideoStreams(id, fresh))?.videoUrl));
   app.get("/api/v1/video/:videoId/sound", (req, reply) => sendMedia(req, reply, async (id, fresh) => (await getVideoStreams(id, fresh))?.audioUrl));
   app.get("/api/v1/audio/:videoId", (req, reply) => sendMedia(req, reply, songLink));
+
+  // App updates. The app only installs files signed with Vira's key, so this just has to hand them over.
+  app.get("/api/v1/updates/:target/:arch/:version", async (req, reply) => {
+    const { target, arch, version } = req.params as { target: string; arch: string; version: string };
+    const release = target === "windows" && arch === "x86_64" ? await latestRelease() : null;
+    if (!release || !isNewer(release.version, version)) return reply.code(204).send();
+    return {
+      version: release.version,
+      notes: release.notes,
+      pub_date: release.date,
+      signature: release.signature,
+      url: `${req.protocol}://${req.host}/api/v1/updates/download/${release.file}`,
+    };
+  });
+  app.get("/api/v1/updates/latest", async (_req, reply) => {
+    const release = await latestRelease();
+    if (!release) return reply.code(404).send({ error: { code: "NOT_FOUND", message: "Nothing is published yet" } });
+    return { version: release.version, notes: release.notes, date: release.date, url: `/api/v1/updates/download/${release.file}` };
+  });
+  app.get("/api/v1/updates/download/:file", async (req, reply) => {
+    const { file } = req.params as { file: string };
+    const opened = await openRelease(file);
+    if (!opened) return reply.code(404).send({ error: { code: "NOT_FOUND", message: "File not found" } });
+    return reply
+      .header("Content-Length", opened.size)
+      .header("Content-Disposition", `attachment; filename="${file}"`)
+      .type("application/octet-stream")
+      .send(opened.stream);
+  });
 
   // What share links open. No sign-in needed.
   app.get("/api/v1/share/tracks/:videoId", async (req, reply) => {
