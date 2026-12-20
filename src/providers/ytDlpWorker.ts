@@ -1,0 +1,129 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { createInterface } from "node:readline";
+import { logger } from "../config/logger.js";
+
+// Starting Python and loading yt-dlp takes longer than looking up a song, so one process stays open.
+// It reads one JSON request per line and answers in any order.
+const WORKER = `
+import json, sys, threading
+from concurrent.futures import ThreadPoolExecutor
+out = sys.stdout
+sys.stdout = sys.stderr
+import yt_dlp
+lock = threading.Lock()
+OPTIONS = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, "socket_timeout": 10,
+           "cachedir": False}
+AUDIO = "bestaudio[ext=m4a]/bestaudio/best"
+# Separate picture and sound, because YouTube has no combined files above 360p. H.264 plays on every Windows PC.
+VIDEO = "bestvideo[vcodec^=avc1][height<=1080]+bestaudio[ext=m4a]"
+
+def send(message):
+    with lock:
+        out.write(json.dumps(message) + chr(10))
+        out.flush()
+
+def resolve(request):
+    try:
+        # Always a new YoutubeDL: YouTube answers 403 to links from one that was used before.
+        with yt_dlp.YoutubeDL({**OPTIONS, "format": VIDEO if request.get("video") else AUDIO}) as ydl:
+            info = ydl.extract_info(request["url"], download=False)
+        parts = info.get("requested_formats") or [info]
+        send({"id": request["id"], "urls": [part["url"] for part in parts]})
+    except Exception as error:
+        send({"id": request["id"], "error": str(error)[:300]})
+
+with ThreadPoolExecutor(4) as pool:
+    for line in sys.stdin:
+        pool.submit(resolve, json.loads(line))
+`;
+
+const TIMEOUT_MS = 20_000;
+let worker: ChildProcess | null = null;
+let nextId = 1;
+const waiting = new Map<number, (urls: string[] | null) => void>();
+
+function stop(child: ChildProcess, reason: string) {
+  if (worker !== child) return;
+  worker = null; // the next request starts a new one
+  logger.warn({ reason }, "yt-dlp worker stopped");
+  for (const done of [...waiting.values()]) done(null);
+}
+
+function start(): ChildProcess {
+  const child = spawn("python", ["-u", "-c", WORKER], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  worker = child;
+  child.on("error", (err) => stop(child, err.message));
+  child.on("exit", (code) => stop(child, `exit ${code}`));
+  child.stdin!.on("error", () => {});
+  createInterface({ input: child.stdout! }).on("line", (line) => {
+    try {
+      const message = JSON.parse(line) as { id: number; urls?: string[]; error?: string };
+      if (message.error) logger.warn({ err: message.error }, "yt-dlp could not resolve a song");
+      waiting.get(message.id)?.(message.urls?.length && message.urls.every((u) => /^https?:\/\//i.test(u)) ? message.urls : null);
+    } catch {
+      // not one of our messages
+    }
+  });
+  return child;
+}
+
+/** Have Python loaded before the first song is requested. */
+export function warmYtDlp() {
+  if (!worker) start();
+}
+
+function ask(request: { url: string; video?: boolean }): Promise<string[] | null> {
+  const child = worker ?? start();
+  const id = nextId++;
+  return new Promise((resolve) => {
+    const done = (result: string[] | null) => {
+      clearTimeout(timer);
+      waiting.delete(id);
+      resolve(result);
+    };
+    const timer = setTimeout(() => done(null), TIMEOUT_MS);
+    waiting.set(id, done);
+    child.stdin!.write(`${JSON.stringify({ id, ...request })}\n`);
+  });
+}
+
+/**
+ * About one link in five answers 403 when asked for the whole file, though small pieces still work.
+ * So make the same request the player will make, and drop it once the answer is in.
+ */
+async function linkWorks(url: string): Promise<boolean> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 5000);
+  try {
+    const res = await fetch(url, { headers: { Range: "bytes=0-" }, signal: abort.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    abort.abort();
+  }
+}
+
+const ATTEMPTS = 4;
+
+/** Links that were checked to play all the way through. */
+async function askForWorking(request: { url: string; video?: boolean }): Promise<string[] | null> {
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    const urls = await ask(request);
+    if (!urls) return null;
+    if ((await Promise.all(urls.map(linkWorks))).every(Boolean)) return urls;
+    logger.info({ attempt }, "YouTube refused its own link; asking for another");
+  }
+  return null;
+}
+
+export async function resolveWithWorker(url: string): Promise<string | null> {
+  return (await askForWorking({ url }))?.[0] ?? null;
+}
+
+/** Picture and sound of a video, as two links to play in sync. */
+export async function resolveVideoWithWorker(url: string): Promise<{ videoUrl: string; audioUrl: string } | null> {
+  const urls = await askForWorking({ url, video: true });
+  return urls?.length === 2 ? { videoUrl: urls[0], audioUrl: urls[1] } : null;
+}

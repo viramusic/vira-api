@@ -1,0 +1,265 @@
+import { getProvider } from "../providers/index.js";
+import { searchTracks } from "./searchService.js";
+import { lavalink } from "../lavalink/client.js";
+import { logger } from "../config/logger.js";
+import { cached } from "../cache/cache.js";
+import { extractVideoId } from "../providers/youtubeStream.js";
+import type { NormalizedTrack, PlaybackType } from "../providers/types.js";
+
+export interface PlaybackResolution {
+  track: NormalizedTrack | { title: string; artist?: string | null; artwork?: string | null; duration?: number };
+  playable: boolean;
+  playbackType: PlaybackType | "lavalink";
+  source: string;
+  url?: string | null;
+  lavalink?: { loadType: string; track?: string; info?: any } | null;
+  reason?: string;
+}
+
+function parseProviderId(id: string): { provider: string; rawId: string } | null {
+  const idx = id.indexOf(":");
+  if (idx <= 0) return null;
+  return { provider: id.slice(0, idx), rawId: id.slice(idx + 1) };
+}
+
+export async function getTrackById(id: string): Promise<NormalizedTrack | null> {
+  const parsed = parseProviderId(id);
+  if (!parsed) return null;
+  const provider = getProvider(parsed.provider);
+  if (!provider?.getTrack) return null;
+  return await provider.getTrack(id);
+}
+
+type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string };
+
+/** Stream links say when they stop working. Keep them until ten minutes before that. */
+function linkLifetime(result: PlaybackResolution): number {
+  if (!result.url) return 0;
+  const expires = Number(result.url.match(/[?&]expire=(\d{10})/)?.[1]);
+  return expires ? Math.min(expires - Date.now() / 1000 - 600, 6 * 3600) : 600;
+}
+
+/** `fresh` skips the cached link, for when it turned out not to play. */
+export async function resolvePlayback(input: ResolveInput, fresh = false): Promise<PlaybackResolution> {
+  const isYouTube = Boolean(input.sourceUrl && /youtube\.com|youtu\.be/i.test(input.sourceUrl));
+  const videoId = isYouTube ? extractVideoId(input.sourceUrl!) : null;
+  const key = videoId ? `yt:${videoId}` : JSON.stringify([input.sourceUrl, input.trackId, input.query, input.provider]);
+  // Links only work from the server that asked for them, so they stay out of the shared cache.
+  return cached(`resolve:${key}`, { ttl: linkLifetime, local: true, refresh: fresh }, () => resolveUncached(input));
+}
+
+async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution> {
+  let track: NormalizedTrack | null = null;
+  const started = Date.now();
+  logger.info({ stage: "resolve.start", hasTrackId: Boolean(input.trackId), hasQuery: Boolean(input.query), hasSourceUrl: Boolean(input.sourceUrl), provider: input.provider || null }, "Playback resolve requested");
+
+  // If caller provided an exact Lavalink/YouTube source URL, resolve it directly.
+  if (input.sourceUrl && /youtube\.com|youtu\.be/i.test(input.sourceUrl)) {
+    try {
+      const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
+      const audioUrl = await resolveYouTubeAudio(input.sourceUrl);
+      if (audioUrl) {
+        logger.info({ stage: "resolve.youtube_source.ok", ms: Date.now() - started }, "Resolved direct YouTube source URL");
+        return {
+          track: { title: input.query || "YouTube Track", artist: null, artwork: null },
+          playable: true,
+          playbackType: "full",
+          source: "youtube",
+          url: audioUrl,
+        };
+      }
+    } catch (err) {
+      logger.warn({ stage: "resolve.youtube_source.error", message: err instanceof Error ? err.message : String(err) }, "Direct YouTube source resolution failed");
+    }
+  }
+
+  // Spotify URL/track: use Lavalink (spotify source manager) to resolve metadata, then get playable audio.
+  if (input.sourceUrl && /open\.spotify\.com\/track\//i.test(input.sourceUrl)) {
+    try {
+      logger.info({ stage: "resolve.spotify.load", sourceUrlHost: "open.spotify.com" }, "Resolving Spotify track via Lavalink");
+      const loaded = await lavalink.loadTracks(input.sourceUrl);
+      const t = loaded?.loadType === "track" ? loaded.data : (loaded?.loadType === "search" ? loaded.data?.[0] : loaded?.data?.tracks?.[0]);
+      const info = t?.info;
+      if (info) {
+        const q = `${info.author || ""} ${info.title || input.query || ""}`.trim();
+        // Prefer resolving the matched YouTube/source URL if present.
+        if (info.uri && /youtube\.com|youtu\.be/i.test(info.uri)) {
+          const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
+          const audioUrl = await resolveYouTubeAudio(info.uri);
+          if (audioUrl) {
+            logger.info({ stage: "resolve.spotify.youtube_ok", ms: Date.now() - started }, "Resolved Spotify track via YouTube audio");
+            return { track: { title: info.title || input.query || "Track", artist: info.author || null, artwork: info.artworkUrl || null, duration: info.length ? Math.round(info.length/1000) : undefined }, playable: true, playbackType: "full", source: "spotify->youtube", url: audioUrl };
+          }
+        }
+        const lavalinkResult = await tryLavalinkResolve(q || input.query || info.title || "");
+        if (lavalinkResult?.url) return { ...lavalinkResult, source: "spotify" };
+        if (lavalinkResult) return lavalinkResult;
+      }
+      logger.warn({ stage: "resolve.spotify.no_match", loadType: loaded?.loadType || null }, "Spotify Lavalink lookup did not yield a playable match");
+    } catch (err) {
+      logger.warn({ stage: "resolve.spotify.error", message: err instanceof Error ? err.message : String(err) }, "Spotify resolve failed");
+    }
+    // fall through to normal query resolution
+  }
+
+  if (input.trackId) {
+    track = await getTrackById(input.trackId);
+  } else if (input.query) {
+    const provider = input.provider && ["jamendo", "musicbrainz", "lavalink", "spotify"].includes(input.provider) ? [input.provider] : null;
+    const results = await searchTracks(input.query, 5, 0, provider);
+    track = results[0] ?? null;
+  }
+
+  if (!track && input.query) {
+    // Try Lavalink direct search as a last resort
+    const lavalinkResult = await tryLavalinkResolve(input.query);
+    if (lavalinkResult) return lavalinkResult;
+    logger.info({ stage: "resolve.not_found", ms: Date.now() - started }, "No matching track found");
+    return { track: { title: input.query }, playable: false, playbackType: "none", source: "unknown", reason: "No matching track found" };
+  }
+
+  if (!track) {
+    return { track: { title: input.query || input.trackId || "Unknown" }, playable: false, playbackType: "none", source: "unknown", reason: "Track not found" };
+  }
+
+  // 1) Provider-direct playback (Jamendo authorized stream URL)
+  const provider = getProvider(track.provider);
+  if (provider?.resolvePlayback) {
+    const resolved = await provider.resolvePlayback(track);
+    if (resolved?.url) {
+      logger.info({ stage: "resolve.provider_direct.ok", provider: track.provider, ms: Date.now() - started }, "Resolved via provider direct URL");
+      return {
+        track,
+        playable: true,
+        playbackType: resolved.type,
+        source: track.provider,
+        url: resolved.url,
+      };
+    }
+  }
+
+  // 2) Lavalink fallback (search by "artist title")
+  const query = `${track.artist.name} ${track.title}`.trim();
+  const lavalinkResult = await tryLavalinkResolve(query, track);
+  if (lavalinkResult && lavalinkResult.url) return lavalinkResult;
+
+  // 3) If search result was Lavalink-only (no browser-playable URL), try to resolve the actual source.
+  if (track.provider === "lavalink") {
+    // Prefer exact YouTube stream for the selected Lavalink/YouTube result.
+    if (track.sourceUrl && /youtube\.com|youtu\.be/i.test(track.sourceUrl)) {
+      try {
+        const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
+        const audioUrl = await resolveYouTubeAudio(track.sourceUrl);
+        if (audioUrl) {
+          logger.info({ stage: "resolve.lavalink_source.youtube_ok", ms: Date.now() - started }, "Resolved Lavalink sourceUrl to YouTube audio");
+          return { track, playable: true, playbackType: "full", source: "youtube", url: audioUrl };
+        }
+      } catch (err) {
+        logger.warn({ stage: "resolve.lavalink_source.youtube_error", message: err instanceof Error ? err.message : String(err) }, "Lavalink sourceUrl YouTube resolution failed");
+      }
+    }
+
+    // Fallbacks (may not be the exact same recording).
+    try {
+      const { searchOnlineTracks } = await import("../providers/audiusFallback.js");
+      const matches = await searchOnlineTracks(query, 5);
+      const m = matches.find((x) => x.playbackUrl);
+      if (m?.playbackUrl) {
+        return { track: m, playable: true, playbackType: m.playbackType, source: "audius", url: m.playbackUrl };
+      }
+    } catch {}
+    try {
+      const jamendoMatches = await searchTracks(query, 5, 0, ["jamendo"]);
+      const j = jamendoMatches.find((m) => m.playbackUrl);
+      if (j?.playbackUrl) {
+        return { track: j, playable: true, playbackType: j.playbackType, source: "jamendo", url: j.playbackUrl };
+      }
+    } catch {}
+  }
+
+  if (lavalinkResult) return lavalinkResult;
+
+  logger.warn({ stage: "resolve.unplayable", provider: track.provider, ms: Date.now() - started }, "No authorized playback source available");
+  return {
+    track,
+    playable: false,
+    playbackType: "none",
+    source: track.provider,
+    reason: "No authorized playback source available",
+  };
+}
+
+async function tryLavalinkResolve(query: string, track?: NormalizedTrack): Promise<PlaybackResolution | null> {
+  // Prefer ytsearch. Only fall back when the source actually fails/unavailable.
+  const prefixes = ["ytsearch:", "ytmsearch:", "scsearch:"];
+  for (const prefix of prefixes) {
+    try {
+      const identifier = `${prefix}${query}`;
+      logger.info({ stage: "resolve.lavalink.loadTracks", prefix, queryLen: query.length }, "Resolving via Lavalink search");
+      const result = await lavalink.loadTracks(identifier);
+      const loadType = result?.loadType;
+      logger.info({ stage: "resolve.lavalink.result", prefix, loadType, dataCount: Array.isArray(result?.data) ? result.data.length : (result?.data?.tracks?.length ?? (result?.data ? 1 : 0)) }, "Lavalink loadTracks result");
+
+      if (loadType === "error") {
+        logger.warn({ stage: "resolve.lavalink.error", prefix, message: result?.data?.message || result?.data?.cause }, "Lavalink search source error");
+        continue;
+      }
+      if (loadType === "empty") continue;
+
+      const picked = pickLavalinkTrack(result);
+      if (!picked) continue;
+
+      const info = picked.info || {};
+      const pickedTrack = track ?? {
+        title: info.title || query,
+        artist: info.author || null,
+        artwork: info.artworkUrl || null,
+        duration: info.length ? Math.round(info.length / 1000) : undefined,
+      };
+
+      // Desktop playback uses HTML <audio>, so prefer a direct browser-playable URL.
+      if (info.uri && /youtube\.com|youtu\.be/i.test(info.uri)) {
+        try {
+          const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
+          const audioUrl = await resolveYouTubeAudio(info.uri);
+          if (audioUrl) {
+            logger.info({ stage: "resolve.lavalink.youtube_audio_ok", prefix, title: info.title || query }, "Resolved Lavalink result to direct audio URL");
+            return {
+              track: pickedTrack,
+              playable: true,
+              playbackType: "full",
+              source: "lavalink->youtube",
+              url: audioUrl,
+              lavalink: { loadType, track: picked.encoded, info },
+            };
+          }
+          logger.warn({ stage: "resolve.lavalink.youtube_audio_missing", prefix, title: info.title || query }, "YouTube audio URL extraction failed");
+        } catch (err) {
+          logger.warn({ stage: "resolve.lavalink.youtube_audio_error", prefix, message: err instanceof Error ? err.message : String(err) }, "YouTube audio resolution error");
+        }
+      }
+
+      // Fallback: return encoded Lavalink track (usable by Lavalink player endpoints, not HTML <audio>).
+      logger.info({ stage: "resolve.lavalink.encoded_only", prefix, title: info.title || query }, "Returning Lavalink encoded track without browser URL");
+      return {
+        track: pickedTrack,
+        playable: true,
+        playbackType: "lavalink",
+        source: "lavalink",
+        lavalink: { loadType, track: picked.encoded, info },
+      };
+    } catch (err) {
+      logger.warn({ stage: "resolve.lavalink.exception", prefix, message: err instanceof Error ? err.message : String(err) }, "Lavalink resolve attempt failed");
+      // try next prefix
+    }
+  }
+  return null;
+}
+
+function pickLavalinkTrack(result: any): any | null {
+  if (!result) return null;
+  if (result.loadType === "track" && result.data?.encoded) return result.data;
+  if (result.loadType === "search" && Array.isArray(result.data) && result.data[0]?.encoded) return result.data[0];
+  if (result.loadType === "playlist" && Array.isArray(result.data?.tracks) && result.data.tracks[0]?.encoded) return result.data.tracks[0];
+  return null;
+}
