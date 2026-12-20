@@ -21,6 +21,7 @@ import { warmYtDlp, ytDlpStatus } from "./providers/ytDlpWorker.js";
 import { importSpotifyPlaylist } from "./providers/spotifyImport.js";
 import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
+import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 
@@ -1282,6 +1283,36 @@ export async function buildServer() {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     const settings = await prisma.userSettings.upsert({ where: { userId: r.user!.id }, update: {}, create: { userId: r.user!.id } });
     return { settings };
+  });
+
+  // Profile pictures. The app shrinks the picture to a small square before sending it.
+  app.put("/api/v1/me/avatar", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const body = z.object({ image: z.string().max(800_000) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "That picture is too big" } });
+    let url: string;
+    try {
+      url = await saveAvatar(r.user!.id, body.data.image);
+    } catch (err) {
+      return reply.code(400).send({ error: { code: "BAD_IMAGE", message: err instanceof Error ? err.message : "That picture can't be used" } });
+    }
+    const before = await prisma.user.findUnique({ where: { id: r.user!.id }, select: { profileImage: true } });
+    await prisma.user.update({ where: { id: r.user!.id }, data: { profileImage: url } });
+    await removeAvatar(before?.profileImage);
+    return { profileImage: url };
+  });
+  app.delete("/api/v1/me/avatar", async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const before = await prisma.user.findUnique({ where: { id: r.user!.id }, select: { profileImage: true } });
+    await prisma.user.update({ where: { id: r.user!.id }, data: { profileImage: null } });
+    await removeAvatar(before?.profileImage);
+    return { profileImage: null };
+  });
+  app.get("/api/v1/avatars/:name", async (req, reply) => {
+    const file = await readAvatar((req.params as { name: string }).name);
+    if (!file) return reply.code(404).send({ error: { code: "NOT_FOUND", message: "No such picture" } });
+    // Each upload gets a new name, so the file never changes and can be cached for good.
+    return reply.header("Content-Type", file.type).header("Cache-Control", "public, max-age=31536000, immutable").header("X-Content-Type-Options", "nosniff").send(file.bytes);
   });
 
   app.put("/api/v1/me/settings", async (req, reply) => {
