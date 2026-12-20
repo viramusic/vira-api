@@ -40,14 +40,24 @@ export async function buildServer() {
   });
 
   await app.register(cors, { origin: env.corsOrigin === "*" ? true : env.corsOrigin.split(",").map(s => s.trim()) });
+  const rateKeys = new WeakMap<FastifyRequest, Promise<string>>();
+  const rateKey = (req: FastifyRequest) => {
+    let key = rateKeys.get(req);
+    if (!key) {
+      const auth = String(req.headers.authorization || "");
+      key = auth.startsWith("Bearer ")
+        ? getUserBySessionToken(auth.slice(7).trim()).then((s) => (s ? `u:${s.user.id}` : req.ip)).catch(() => req.ip)
+        : Promise.resolve(req.ip);
+      rateKeys.set(req, key);
+    }
+    return key;
+  };
   // Signed-in people are counted by account, so several devices or people on one connection don't share a limit.
   await app.register(rateLimit, {
-    max: (req) => (String(req.headers.authorization || "").startsWith("Bearer ") ? 300 : 100),
+    // Only a real session counts as signed in, so a made-up token can't buy a fresh limit.
+    max: async (req) => ((await rateKey(req)).startsWith("u:") ? 300 : 100),
     timeWindow: "1 minute",
-    keyGenerator: (req) => {
-      const auth = String(req.headers.authorization || "");
-      return auth.startsWith("Bearer ") ? `t:${crypto.createHash("sha256").update(auth.slice(7)).digest("hex").slice(0, 32)}` : req.ip;
-    },
+    keyGenerator: rateKey,
   });
   await app.register(swagger, {
     openapi: {
