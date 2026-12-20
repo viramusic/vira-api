@@ -1,7 +1,7 @@
 {
-  "version": "0.2.0",
-  "notes": "Music videos, share links, a right-click menu and in-app updates. Uses less of your PC, and fixes freezing, skipped songs and Discord status.",
-  "date": "2026-12-20T19:24:40.134Z",
-  "file": "Vira_0.2.0_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGI2eC9pRlVRYWJZaUtwTDNKbkFiL3dLbHY2OW9xMXdyNzV2REJpZDNwanRVYnk4cTFja3kzWm5QYndHM0NwK1BYbSt1QXdqV2g0VGY0MjBubGwrRnc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzk0NjgwCWZpbGU6VmlyYV8wLjIuMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4yLjAKMkRUMEF6Tkd5UTBqUkxDeENWMTVjdGRocEdSVDJmeWt6OVR0ZlVVRWtTYWpoQkRteUQyczYzNUFnV1A1UkVJTWxIQStLdXNqZERJbnZFVk1weXB5RFE9PQo="
+  "version": "0.3.0",
+  "notes": "New look options: pick Classic, Float or Studio in Settings > Appearance > Layout. Float has a pill menu up top and a floating player.",
+  "date": "2026-12-20T22:19:08.768Z",
+  "file": "Vira_0.3.0_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFhZcVR4VnBRaWgrVGNiTDNqMDUweGxsc2ZucGJFLy9IOFlaVWFCQ1plaHExOXE3eVgrSnVRNHk1NWZhS0Y1dFdRNDhzWGZmTVArT3EycXdIaWU4N0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODA1MTQ4CWZpbGU6VmlyYV8wLjMuMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjAKNU0zNTlraFZuS2JGQVJLa292eUZhY2FXU2pYdm5zQnVCQWh6Zjc4Vlc1MWJ6bTFsYjJiL3dGY0tLblJBRGo5T0JCMHE4UEgrNjgzeDF4ZGEvV01WQnc9PQo="
 }
