@@ -23,6 +23,7 @@ import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, update
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
 import { monochromeProvider } from "./providers/monochrome.js";
+import { getLastPlayback, getNowPlaying, reportNowPlaying, saveLastPlayback } from "./services/nowPlayingService.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 
@@ -1290,6 +1291,28 @@ export async function buildServer() {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     const settings = await prisma.userSettings.upsert({ where: { userId: r.user!.id }, update: {}, create: { userId: r.user!.id } });
     return { settings };
+  });
+
+  // What's playing on the person's other devices (desktop app, web player).
+  app.get("/api/v1/me/now-playing", async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    return { nowPlaying: getNowPlaying(r.user!.id), last: await getLastPlayback(r.user!.id).catch(() => null) };
+  });
+  app.put("/api/v1/me/now-playing", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const body = z.object({
+      deviceId: z.string().regex(/^[\w-]{8,64}$/),
+      deviceName: z.string().min(1).max(40),
+      track: z.record(z.unknown()).refine((t) => JSON.stringify(t).length <= 4000, "Track too big"),
+      position: z.number().min(0).max(86_400),
+      isPlaying: z.boolean(),
+      start: z.boolean().optional().default(false),
+    }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: body.error.message } });
+    const { start, ...report } = body.data;
+    const result = reportNowPlaying(r.user!.id, report, start);
+    if (result.active) await saveLastPlayback(r.user!.id, report).catch(() => {});
+    return result;
   });
 
   // Display name, saved on the account so it follows the person to every device.
