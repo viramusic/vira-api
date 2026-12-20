@@ -40,7 +40,15 @@ export async function buildServer() {
   });
 
   await app.register(cors, { origin: env.corsOrigin === "*" ? true : env.corsOrigin.split(",").map(s => s.trim()) });
-  await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  // Signed-in people are counted by account, so several devices or people on one connection don't share a limit.
+  await app.register(rateLimit, {
+    max: (req) => (String(req.headers.authorization || "").startsWith("Bearer ") ? 300 : 100),
+    timeWindow: "1 minute",
+    keyGenerator: (req) => {
+      const auth = String(req.headers.authorization || "");
+      return auth.startsWith("Bearer ") ? `t:${crypto.createHash("sha256").update(auth.slice(7)).digest("hex").slice(0, 32)}` : req.ip;
+    },
+  });
   await app.register(swagger, {
     openapi: {
       info: { title: "Vira Music API", version: "1.0.0", description: "Unified music API for Vira (Jamendo, MusicBrainz, Lavalink)." },
