@@ -1,7 +1,7 @@
 {
-  "version": "0.3.1",
-  "notes": "Switched audio provider: songs now stream from a new source, with lossless quality available.",
-  "date": "2026-12-20T22:32:15.599Z",
-  "file": "Vira_0.3.1_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGFoakY0ZFNvTDF3TFRHWXFXOVFKRFFEQlNBa0pRMjgxMjE0b2dKSFBib3dhRE5mczBpNFJtZFlvUXlZR3Z3ZWp4K0ovQWsvRnpyanNsNXpPeUd2VGdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODA1OTM1CWZpbGU6VmlyYV8wLjMuMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjEKem4zMjU3V2JRZjhnRmM5RzlCeEtiMUZsWVRHYkRlTGovRkRDMnVoa1dGSGZzM29LRmlPVGtBM0tUbnlteGxuSEwzYWFtZUpGdUdWeGRJNmE1a0phQnc9PQo="
+  "version": "0.3.2",
+  "notes": "Profile pictures and display names now save to your account. Copy link works again on songs.",
+  "date": "2026-12-20T22:50:34.596Z",
+  "file": "Vira_0.3.2_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGNQSmx5anFXcHkzd0toMUJTRmVrZVVXVmEvc2N1dFl2cis1VVluMC9SSkFiRks1alFYRHNjWVpnd3VpN3ozTDZHYUw1VDdsZDh4Q0cvZmZCMzhkQkFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODA3MDM0CWZpbGU6VmlyYV8wLjMuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjIKeStuSllTaUNGUWhiVW92dkNUeGVXUDZLbmZ4MjZzYmh6bkxPNDZjaDBBeGJyMjZ6eW9LUUNPMXBMeGtMUFFwaUxpeFRHQlNtV1UwUEJJT2ZJbExnREE9PQo="
 }
