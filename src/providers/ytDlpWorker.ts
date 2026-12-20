@@ -38,6 +38,14 @@ with ThreadPoolExecutor(4) as pool:
 `;
 
 const TIMEOUT_MS = 20_000;
+// "python3" on Linux servers, "python" on Windows. VIRA_PYTHON can point to another one.
+const PYTHONS = [process.env.VIRA_PYTHON, ...(process.platform === "win32" ? ["python"] : ["python3", "python"])].filter((p): p is string => !!p);
+let pythonAt = 0;
+let lastError: string | null = null;
+
+/** For the health check: whether songs can be turned into playable links, and if not, why. */
+export const ytDlpStatus = () => ({ running: !!worker, lastError });
+
 let worker: ChildProcess | null = null;
 let nextId = 1;
 const waiting = new Map<number, (urls: string[] | null) => void>();
@@ -45,19 +53,24 @@ const waiting = new Map<number, (urls: string[] | null) => void>();
 function stop(child: ChildProcess, reason: string) {
   if (worker !== child) return;
   worker = null; // the next request starts a new one
+  pythonAt = (pythonAt + 1) % PYTHONS.length;
+  lastError = reason;
   logger.warn({ reason }, "yt-dlp worker stopped");
   for (const done of [...waiting.values()]) done(null);
 }
 
 function start(): ChildProcess {
-  const child = spawn("python", ["-u", "-c", WORKER], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(PYTHONS[pythonAt], ["-u", "-c", WORKER], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  let complaint = "";
+  child.stderr!.on("data", (data) => (complaint = (complaint + data).slice(-300)));
   worker = child;
   child.on("error", (err) => stop(child, err.message));
-  child.on("exit", (code) => stop(child, `exit ${code}`));
+  child.on("exit", (code) => stop(child, `exit ${code} ${complaint.trim().split("\n").pop() ?? ""}`.trim()));
   child.stdin!.on("error", () => {});
   createInterface({ input: child.stdout! }).on("line", (line) => {
     try {
       const message = JSON.parse(line) as { id: number; urls?: string[]; error?: string };
+      lastError = message.error ?? null;
       if (message.error) logger.warn({ err: message.error }, "yt-dlp could not resolve a song");
       waiting.get(message.id)?.(message.urls?.length && message.urls.every((u) => /^https?:\/\//i.test(u)) ? message.urls : null);
     } catch {
@@ -67,9 +80,10 @@ function start(): ChildProcess {
   return child;
 }
 
-/** Have Python loaded before the first song is requested. */
-export function warmYtDlp() {
-  if (!worker) start();
+/** Have Python loaded before the first song is requested. Tries each Python once. */
+export function warmYtDlp(triesLeft = PYTHONS.length) {
+  if (worker || triesLeft <= 0) return;
+  start().once("close", () => warmYtDlp(triesLeft - 1));
 }
 
 function ask(request: { url: string; video?: boolean }): Promise<string[] | null> {
@@ -112,7 +126,8 @@ async function askForWorking(request: { url: string; video?: boolean }): Promise
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     const urls = await ask(request);
     if (!urls) return null;
-    if ((await Promise.all(urls.map(linkWorks))).every(Boolean)) return urls;
+    // Only the sound (always last) is requested whole; a video's picture is fetched in pieces, which aren't refused.
+    if (await linkWorks(urls[urls.length - 1])) return urls;
     logger.info({ attempt }, "YouTube refused its own link; asking for another");
   }
   return null;

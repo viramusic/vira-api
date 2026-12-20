@@ -88,7 +88,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
           const audioUrl = await resolveYouTubeAudio(info.uri);
           if (audioUrl) {
             logger.info({ stage: "resolve.spotify.youtube_ok", ms: Date.now() - started }, "Resolved Spotify track via YouTube audio");
-            return { track: { title: info.title || input.query || "Track", artist: info.author || null, artwork: info.artworkUrl || null, duration: info.length ? Math.round(info.length/1000) : undefined }, playable: true, playbackType: "full", source: "spotify->youtube", url: audioUrl };
+            return { track: { title: info.title || input.query || "Track", artist: info.author || null, artwork: info.artworkUrl || null, duration: info.length ? Math.round(info.length/1000) : undefined }, playable: true, playbackType: "full", source: "spotify->youtube", url: audioUrl, lavalink: { loadType: loaded.loadType, info } };
           }
         }
         const lavalinkResult = await tryLavalinkResolve(q || input.query || info.title || "");

@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -9,12 +9,14 @@ import { cacheStatus, initCache } from "./cache/cache.js";
 import { connectDb, dbHealth, prisma } from "./db/prisma.js";
 import { providersStatus, getProvider } from "./providers/index.js";
 import { getSimilarTracks, searchTracks, searchArtists, searchAlbums } from "./services/searchService.js";
-import { findMusicVideo, getVideoStreams } from "./services/videoService.js";
+import { Readable } from "node:stream";
+import { findMusicVideo, getVideoStreams, openMedia } from "./services/videoService.js";
 import { cached } from "./cache/cache.js";
 import { mapLavalinkTrack } from "./providers/lavalink.js";
 import { getTrackById, resolvePlayback } from "./services/resolveService.js";
 import { lavalink } from "./lavalink/client.js";
-import { warmYtDlp } from "./providers/ytDlpWorker.js";
+import { extractVideoId } from "./providers/youtubeStream.js";
+import { warmYtDlp, ytDlpStatus } from "./providers/ytDlpWorker.js";
 import { importSpotifyPlaylist } from "./providers/spotifyImport.js";
 import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
@@ -26,7 +28,12 @@ function hashKey(key: string) {
 }
 
 export async function buildServer() {
-  const app = Fastify({ loggerInstance: logger });
+  const app = Fastify({
+    loggerInstance: logger,
+    // Behind a proxy on the same machine or private network, use the visitor's own address.
+    // Otherwise everyone shares one rate limit.
+    trustProxy: ["loopback", "uniquelocal"],
+  });
 
   await app.register(cors, { origin: env.corsOrigin === "*" ? true : env.corsOrigin.split(",").map(s => s.trim()) });
   await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
@@ -311,7 +318,7 @@ export async function buildServer() {
       app: "Vira Music API",
       version: "1.0.0",
       config: publicConfig(),
-      services: { database: db, cache, lavalink: lavalinkHealth },
+      services: { database: db, cache, lavalink: lavalinkHealth, ytDlp: ytDlpStatus() },
       providers,
       time: new Date().toISOString(),
     };
@@ -386,6 +393,12 @@ export async function buildServer() {
     return { items: await getSimilarTracks(seed, limit) };
   });
 
+  // YouTube links only play from the address that asked for them. On the user's own PC that's fine;
+  // from a server, the sound has to pass through here.
+  const servedLocally = (req: FastifyRequest) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.host);
+  // A different address after a failure, so the player loads it again.
+  const onlyOnce = (req: FastifyRequest) => ((req.query as any)?.fresh === "1" ? `?again=${Date.now()}` : "");
+
   // Music videos
   const videoSchema = z.object({
     id: z.string().max(300).optional(),
@@ -405,16 +418,39 @@ export async function buildServer() {
     if (!VIDEO_ID.test(videoId)) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Invalid video id" } });
     const streams = await getVideoStreams(videoId, (req.query as any)?.fresh === "1");
     if (!streams) return reply.code(404).send({ error: { code: "NOT_PLAYABLE", message: "This video can't be played" } });
-    return streams;
+    return { audioUrl: servedLocally(req) ? streams.audioUrl : `/api/v1/video/${videoId}/sound${onlyOnce(req)}` };
   });
+  const sendMedia = async (req: FastifyRequest, reply: FastifyReply, link: (videoId: string, fresh: boolean) => Promise<string | null | undefined>) => {
+    const { videoId } = req.params as { videoId: string };
+    if (!VIDEO_ID.test(videoId)) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Invalid video id" } });
+    const gone = new AbortController();
+    reply.raw.once("close", () => gone.abort());
+    const media = await openMedia((fresh) => link(videoId, fresh), req.headers.range, gone.signal);
+    if (!media) return reply.code(404).send({ error: { code: "NOT_PLAYABLE", message: "This can't be played" } });
+    const { size, type, start, end, partial, body } = media;
+    if (!body) return reply.code(416).header("Content-Range", `bytes */${size}`).send();
+    if (partial) reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`);
+    return reply
+      .header("Accept-Ranges", "bytes")
+      .header("Content-Length", end - start + 1)
+      .header("Cross-Origin-Resource-Policy", "cross-origin")
+      .type(type)
+      .send(Readable.from(body, { objectMode: false, highWaterMark: 1 }));
+  };
+  const songLink = async (id: string, fresh: boolean) => (await resolvePlayback({ sourceUrl: `https://www.youtube.com/watch?v=${id}` }, fresh)).url;
+  app.get("/api/v1/video/:videoId/picture", (req, reply) => sendMedia(req, reply, async (id, fresh) => (await getVideoStreams(id, fresh))?.videoUrl));
+  app.get("/api/v1/video/:videoId/sound", (req, reply) => sendMedia(req, reply, async (id, fresh) => (await getVideoStreams(id, fresh))?.audioUrl));
+  app.get("/api/v1/audio/:videoId", (req, reply) => sendMedia(req, reply, songLink));
 
   // What share links open. No sign-in needed.
   app.get("/api/v1/share/tracks/:videoId", async (req, reply) => {
     const { videoId } = req.params as { videoId: string };
     if (!VIDEO_ID.test(videoId)) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Invalid track id" } });
-    const { item } = await cached(`share:track:${videoId}`, { ttl: 86400, keep: (v) => v.item !== null }, async () => {
+    const { item } = await cached(`share:song:${videoId}`, { ttl: 86400, keep: (v) => v.item !== null }, async () => {
       const loaded = await lavalink.loadTracks(`https://www.youtube.com/watch?v=${videoId}`).catch(() => null);
-      return { item: loaded?.loadType === "track" ? mapLavalinkTrack(loaded.data, 0) : null };
+      if (loaded?.loadType !== "track") return { item: null };
+      const track = mapLavalinkTrack(loaded.data, 0);
+      return { item: { ...track, artist: { ...track.artist, name: track.artist.name.replace(/ - Topic$/, "") } } };
     });
     if (!item) return reply.code(404).send({ error: { code: "NOT_FOUND", message: "Song not found" } });
     return { item };
@@ -494,6 +530,10 @@ export async function buildServer() {
       provider: typeof q?.provider === "string" ? q.provider : undefined,
       trackId: typeof q?.trackId === "string" ? q.trackId : undefined,
     }, q?.fresh === "1");
+    if (result.url && /\.googlevideo\.com\//.test(result.url) && !servedLocally(req)) {
+      const id = [q?.sourceUrl, result.lavalink?.info?.uri].map((u) => (u ? extractVideoId(String(u)) : null)).find((v) => v && VIDEO_ID.test(v));
+      if (id) return { ...result, url: `/api/v1/audio/${id}${onlyOnce(req)}` };
+    }
     return result;
   });
 

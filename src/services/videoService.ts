@@ -63,3 +63,46 @@ export async function getVideoStreams(videoId: string, fresh = false) {
     resolveVideoWithWorker(`https://www.youtube.com/watch?v=${videoId}`),
   );
 }
+
+const MB = 1024 * 1024;
+const sizeOf = (url: string) => Number(new URL(url).searchParams.get("clen")) || 0;
+
+/**
+ * Passes a YouTube file on in small pieces. YouTube slows a whole-file request, which is what a
+ * video element makes, to about playback speed, but serves pieces under 10 MB at full speed.
+ * It also lets people play links that only work from this server's address.
+ * `link` gives the file's link, or a new one when asked for fresh. Returns null if there isn't one.
+ */
+export async function openMedia(link: (fresh: boolean) => Promise<string | null | undefined>, range: string | undefined, signal: AbortSignal) {
+  const first = await link(false);
+  const size = first ? sizeOf(first) : 0;
+  if (!first || !size) return null;
+  const type = new URL(first).searchParams.get("mime") || "application/octet-stream";
+  const wanted = range?.match(/^bytes=(\d+)-(\d*)$/);
+  const start = wanted ? Number(wanted[1]) : 0;
+  const end = wanted?.[2] ? Math.min(Number(wanted[2]), size - 1) : size - 1;
+  if (start > end) return { size, type, start, end, partial: false, body: null };
+
+  const piece = async (from: number, to: number): Promise<Buffer> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const url = await link(attempt > 0);
+        // A new link must be for the same file, or the pieces won't fit together.
+        if (!url || sizeOf(url) !== size) throw new Error("The file changed");
+        const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` }, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+        const data = res.status === 206 ? Buffer.from(await res.arrayBuffer()) : null;
+        if (data?.length !== to - from + 1) throw new Error(`Piece failed with ${res.status}`);
+        return data;
+      } catch (err) {
+        if (signal.aborted || attempt >= 2) throw err;
+      }
+    }
+  };
+  async function* body() {
+    let length = MB; // a small first piece, so it starts sooner
+    for (let from = start; from <= end; from += length, length = 4 * MB) {
+      yield await piece(from, Math.min(from + length - 1, end));
+    }
+  }
+  return { size, type, start, end, partial: !!wanted, body: body() };
+}
