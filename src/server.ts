@@ -74,10 +74,10 @@ export async function buildServer() {
     providers: z.string().optional(),
   });
   const parseProviders = (q: { provider?: string; providers?: string }) => {
-    // SEARCH_PROVIDERS on the server wins, so turning a provider off there turns it off for every app.
-    if (env.searchProviders && env.searchProviders.length > 0) return env.searchProviders;
+    // Apps before 0.3.1 ask for lavalink, because their player can only play YouTube songs. Newer ones ask for nothing and get SEARCH_PROVIDERS.
     const raw = q.providers || q.provider;
-    return raw ? raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : null;
+    if (raw) return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    return env.searchProviders && env.searchProviders.length > 0 ? env.searchProviders : null;
   };
 
   // Auth
