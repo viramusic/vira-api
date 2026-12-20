@@ -34,6 +34,9 @@ const schema = z.object({
   SPOTIFY_CLIENT_ID: z.string().optional().default(""),
   SPOTIFY_CLIENT_SECRET: z.string().optional().default(""),
 
+  MONOCHROME_API_KEY: z.string().optional().default(""),
+  MONOCHROME_API_BASE: z.string().optional().default("https://conductor.monochrome.st"),
+
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
   GOOGLE_REDIRECT_URI: z.string().optional().default(""),
@@ -83,6 +86,10 @@ export const env = {
     clientId: e.SPOTIFY_CLIENT_ID,
     clientSecret: e.SPOTIFY_CLIENT_SECRET,
   },
+  monochrome: {
+    apiKey: e.MONOCHROME_API_KEY,
+    apiBase: e.MONOCHROME_API_BASE.replace(/\/+$/, ""),
+  },
   google: {
     clientId: e.GOOGLE_CLIENT_ID,
     clientSecret: e.GOOGLE_CLIENT_SECRET,
@@ -102,5 +109,6 @@ export function publicConfig() {
     jamendoClientSecretConfigured: Boolean(env.jamendo.clientSecret) && !env.jamendo.clientSecret.includes("LOAD_FROM_"),
     jamendoRedirectUriConfigured: Boolean(env.jamendo.redirectUri) && !env.jamendo.redirectUri.includes("YOUR_REGISTERED"),
     lavalinkConfigured: Boolean(env.lavalink.host && env.lavalink.password && !env.lavalink.password.includes("YOUR_")),
+    monochromeConfigured: Boolean(env.monochrome.apiKey && env.monochrome.apiKey.startsWith("mk.")),
   };
 }

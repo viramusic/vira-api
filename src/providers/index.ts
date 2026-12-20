@@ -1,10 +1,11 @@
 import { jamendoProvider } from "./jamendo.js";
 import { musicBrainzProvider } from "./musicbrainz.js";
 import { lavalinkProvider } from "./lavalink.js";
+import { monochromeProvider } from "./monochrome.js";
 import * as coverArt from "./coverArt.js";
 import type { MusicProvider } from "./types.js";
 
-export const providers: MusicProvider[] = [jamendoProvider, musicBrainzProvider, lavalinkProvider];
+export const providers: MusicProvider[] = [monochromeProvider, jamendoProvider, musicBrainzProvider, lavalinkProvider];
 
 export function getProvider(id: string): MusicProvider | undefined {
   return providers.find((p) => p.id === id);

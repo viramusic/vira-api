@@ -4,6 +4,7 @@ import { lavalink } from "../lavalink/client.js";
 import { logger } from "../config/logger.js";
 import { cached } from "../cache/cache.js";
 import { extractVideoId } from "../providers/youtubeStream.js";
+import { monochromeProvider } from "../providers/monochrome.js";
 import type { NormalizedTrack, PlaybackType } from "../providers/types.js";
 
 export interface PlaybackResolution {
@@ -122,6 +123,18 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
 
   if (!track) {
     return { track: { title: input.query || input.trackId || "Unknown" }, playable: false, playbackType: "none", source: "unknown", reason: "Track not found" };
+  }
+
+  // Monochrome playback (direct stream URL, supports quality/lossless when available)
+  if ((track.provider === "monochrome" || input.provider === "monochrome") && track.id) {
+    const raw = String(track.id).replace(/^monochrome:/, "");
+    if (raw) {
+      const mc = await monochromeProvider.resolveByTrackId(raw, quality);
+      if (mc?.url) {
+        logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
+        return { track, playable: true, playbackType: "full", source: "monochrome", url: mc.url, reason: undefined };
+      }
+    }
   }
 
   // 1) Provider-direct playback (Jamendo authorized stream URL)
