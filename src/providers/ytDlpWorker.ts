@@ -13,7 +13,11 @@ import yt_dlp
 lock = threading.Lock()
 OPTIONS = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, "socket_timeout": 10,
            "cachedir": False}
-AUDIO = "bestaudio[ext=m4a]/bestaudio/best"
+AUDIO_FORMATS = {
+    "auto": "bestaudio[ext=m4a]/bestaudio/best",
+    "high": "bestaudio[ext=m4a]/bestaudio[abr>=160]/bestaudio/best",
+    "lossless": "bestaudio[ext=flac]/bestaudio[ext=alac]/bestaudio[ext=wav]/bestaudio[acodec*=flac]/bestaudio[ext=m4a]/bestaudio/best",
+}
 # Separate picture and sound, because YouTube has no combined files above 360p. H.264 plays on every Windows PC.
 VIDEO = "bestvideo[vcodec^=avc1][height<=1080]+bestaudio[ext=m4a]"
 
@@ -25,7 +29,8 @@ def send(message):
 def resolve(request):
     try:
         # Always a new YoutubeDL: YouTube answers 403 to links from one that was used before.
-        with yt_dlp.YoutubeDL({**OPTIONS, "format": VIDEO if request.get("video") else AUDIO}) as ydl:
+        audio = AUDIO_FORMATS.get(request.get("quality") or "auto", AUDIO_FORMATS["auto"])
+        with yt_dlp.YoutubeDL({**OPTIONS, "format": VIDEO if request.get("video") else audio}) as ydl:
             info = ydl.extract_info(request["url"], download=False)
         parts = info.get("requested_formats") or [info]
         send({"id": request["id"], "urls": [part["url"] for part in parts]})
@@ -86,7 +91,7 @@ export function warmYtDlp(triesLeft = PYTHONS.length) {
   start().once("close", () => warmYtDlp(triesLeft - 1));
 }
 
-function ask(request: { url: string; video?: boolean }): Promise<string[] | null> {
+function ask(request: { url: string; video?: boolean; quality?: "auto" | "high" | "lossless" }): Promise<string[] | null> {
   const child = worker ?? start();
   const id = nextId++;
   return new Promise((resolve) => {
@@ -122,7 +127,7 @@ async function linkWorks(url: string): Promise<boolean> {
 const ATTEMPTS = 4;
 
 /** Links that were checked to play all the way through. */
-async function askForWorking(request: { url: string; video?: boolean }): Promise<string[] | null> {
+async function askForWorking(request: { url: string; video?: boolean; quality?: "auto" | "high" | "lossless" }): Promise<string[] | null> {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     const urls = await ask(request);
     if (!urls) return null;
@@ -133,8 +138,8 @@ async function askForWorking(request: { url: string; video?: boolean }): Promise
   return null;
 }
 
-export async function resolveWithWorker(url: string): Promise<string | null> {
-  return (await askForWorking({ url }))?.[0] ?? null;
+export async function resolveWithWorker(url: string, quality: "auto" | "high" | "lossless" = "auto"): Promise<string | null> {
+  return (await askForWorking({ url, quality }))?.[0] ?? null;
 }
 
 /** Picture and sound of a video, as two links to play in sync. */

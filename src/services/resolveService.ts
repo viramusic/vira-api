@@ -30,7 +30,8 @@ export async function getTrackById(id: string): Promise<NormalizedTrack | null> 
   return await provider.getTrack(id);
 }
 
-type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string };
+type AudioQuality = "auto" | "high" | "lossless";
+type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string; quality?: AudioQuality };
 
 /** Stream links say when they stop working. Keep them until ten minutes before that. */
 function linkLifetime(result: PlaybackResolution): number {
@@ -49,6 +50,7 @@ export async function resolvePlayback(input: ResolveInput, fresh = false): Promi
 }
 
 async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution> {
+  const quality = input.quality || "auto";
   let track: NormalizedTrack | null = null;
   const started = Date.now();
   logger.info({ stage: "resolve.start", hasTrackId: Boolean(input.trackId), hasQuery: Boolean(input.query), hasSourceUrl: Boolean(input.sourceUrl), provider: input.provider || null }, "Playback resolve requested");
@@ -57,7 +59,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
   if (input.sourceUrl && /youtube\.com|youtu\.be/i.test(input.sourceUrl)) {
     try {
       const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
-      const audioUrl = await resolveYouTubeAudio(input.sourceUrl);
+      const audioUrl = await resolveYouTubeAudio(input.sourceUrl, quality);
       if (audioUrl) {
         logger.info({ stage: "resolve.youtube_source.ok", ms: Date.now() - started }, "Resolved direct YouTube source URL");
         return {
@@ -85,13 +87,13 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
         // Prefer resolving the matched YouTube/source URL if present.
         if (info.uri && /youtube\.com|youtu\.be/i.test(info.uri)) {
           const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
-          const audioUrl = await resolveYouTubeAudio(info.uri);
+          const audioUrl = await resolveYouTubeAudio(info.uri, quality);
           if (audioUrl) {
             logger.info({ stage: "resolve.spotify.youtube_ok", ms: Date.now() - started }, "Resolved Spotify track via YouTube audio");
             return { track: { title: info.title || input.query || "Track", artist: info.author || null, artwork: info.artworkUrl || null, duration: info.length ? Math.round(info.length/1000) : undefined }, playable: true, playbackType: "full", source: "spotify->youtube", url: audioUrl, lavalink: { loadType: loaded.loadType, info } };
           }
         }
-        const lavalinkResult = await tryLavalinkResolve(q || input.query || info.title || "");
+        const lavalinkResult = await tryLavalinkResolve(q || input.query || info.title || "", undefined, quality);
         if (lavalinkResult?.url) return { ...lavalinkResult, source: "spotify" };
         if (lavalinkResult) return lavalinkResult;
       }
@@ -112,7 +114,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
 
   if (!track && input.query) {
     // Try Lavalink direct search as a last resort
-    const lavalinkResult = await tryLavalinkResolve(input.query);
+    const lavalinkResult = await tryLavalinkResolve(input.query, undefined, quality);
     if (lavalinkResult) return lavalinkResult;
     logger.info({ stage: "resolve.not_found", ms: Date.now() - started }, "No matching track found");
     return { track: { title: input.query }, playable: false, playbackType: "none", source: "unknown", reason: "No matching track found" };
@@ -140,7 +142,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
 
   // 2) Lavalink fallback (search by "artist title")
   const query = `${track.artist.name} ${track.title}`.trim();
-  const lavalinkResult = await tryLavalinkResolve(query, track);
+  const lavalinkResult = await tryLavalinkResolve(query, track, quality);
   if (lavalinkResult && lavalinkResult.url) return lavalinkResult;
 
   // 3) If search result was Lavalink-only (no browser-playable URL), try to resolve the actual source.
@@ -149,7 +151,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
     if (track.sourceUrl && /youtube\.com|youtu\.be/i.test(track.sourceUrl)) {
       try {
         const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
-        const audioUrl = await resolveYouTubeAudio(track.sourceUrl);
+        const audioUrl = await resolveYouTubeAudio(track.sourceUrl, quality);
         if (audioUrl) {
           logger.info({ stage: "resolve.lavalink_source.youtube_ok", ms: Date.now() - started }, "Resolved Lavalink sourceUrl to YouTube audio");
           return { track, playable: true, playbackType: "full", source: "youtube", url: audioUrl };
@@ -189,7 +191,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
   };
 }
 
-async function tryLavalinkResolve(query: string, track?: NormalizedTrack): Promise<PlaybackResolution | null> {
+async function tryLavalinkResolve(query: string, track?: NormalizedTrack, quality: "auto" | "high" | "lossless" = "auto"): Promise<PlaybackResolution | null> {
   // Prefer ytsearch. Only fall back when the source actually fails/unavailable.
   const prefixes = ["ytsearch:", "ytmsearch:", "scsearch:"];
   for (const prefix of prefixes) {
@@ -221,7 +223,7 @@ async function tryLavalinkResolve(query: string, track?: NormalizedTrack): Promi
       if (info.uri && /youtube\.com|youtu\.be/i.test(info.uri)) {
         try {
           const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
-          const audioUrl = await resolveYouTubeAudio(info.uri);
+          const audioUrl = await resolveYouTubeAudio(info.uri, quality);
           if (audioUrl) {
             logger.info({ stage: "resolve.lavalink.youtube_audio_ok", prefix, title: info.title || query }, "Resolved Lavalink result to direct audio URL");
             return {

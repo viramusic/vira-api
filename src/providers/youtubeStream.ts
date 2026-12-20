@@ -1,4 +1,4 @@
-import { resolveWithWorker } from "./ytDlpWorker.js";
+﻿import { resolveWithWorker } from "./ytDlpWorker.js";
 
 // Best-effort YouTube audio URL resolver for browser playback.
 // Tries local yt-dlp first (reliable), then public Piped instances as fallback.
@@ -21,7 +21,7 @@ export function extractVideoId(urlOrId: string): string | null {
   return null;
 }
 
-async function resolveWithPiped(sourceUrl: string): Promise<string | null> {
+async function resolveWithPiped(sourceUrl: string, quality: "auto" | "high" | "lossless" = "auto"): Promise<string | null> {
   const videoId = extractVideoId(sourceUrl);
   if (!videoId) return null;
 
@@ -42,10 +42,11 @@ async function resolveWithPiped(sourceUrl: string): Promise<string | null> {
         .sort((a, b) => {
           const score = (s: any) => {
             const mime = String(s.mimeType || "");
-            let sc = 0;
-            if (mime.includes("audio/mp4") || mime.includes("m4a")) sc += 10;
-            if (mime.includes("audio/webm")) sc += 5;
-            sc += Math.min(Number(s.bitrate) || 0, 512000) / 100000;
+            const bitrate = Math.min(Number(s.bitrate) || 0, 2048000);
+            let sc = bitrate / 1000;
+            if (mime.includes("audio/mp4") || mime.includes("m4a")) sc += 20;
+            if (mime.includes("audio/webm")) sc += 10;
+            if (quality === "lossless" || quality === "high") sc += bitrate / 500;
             return sc;
           };
           return score(b) - score(a);
@@ -58,9 +59,9 @@ async function resolveWithPiped(sourceUrl: string): Promise<string | null> {
   return null;
 }
 
-export async function resolveYouTubeAudio(sourceUrl: string): Promise<string | null> {
+export async function resolveYouTubeAudio(sourceUrl: string, quality: "auto" | "high" | "lossless" = "auto"): Promise<string | null> {
   // yt-dlp is most reliable for getting the correct track's audio.
-  const viaYtDlp = await resolveWithWorker(sourceUrl);
+  const viaYtDlp = await resolveWithWorker(sourceUrl, quality);
   if (viaYtDlp) return viaYtDlp;
-  return await resolveWithPiped(sourceUrl);
+  return await resolveWithPiped(sourceUrl, quality);
 }

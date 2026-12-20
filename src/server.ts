@@ -554,11 +554,13 @@ export async function buildServer() {
   app.get("/api/v1/resolve/:query", async (req, reply) => {
     const { query } = req.params as { query: string };
     const q = req.query as any;
+    const quality = q?.quality === "lossless" ? "lossless" : q?.quality === "high" ? "high" : "auto";
     const result = await resolvePlayback({
       query: decodeURIComponent(query),
       sourceUrl: typeof q?.sourceUrl === "string" ? q.sourceUrl : undefined,
       provider: typeof q?.provider === "string" ? q.provider : undefined,
       trackId: typeof q?.trackId === "string" ? q.trackId : undefined,
+      quality,
     }, q?.fresh === "1");
     if (result.url && /\.googlevideo\.com\//.test(result.url) && !servedLocally(req)) {
       const id = [q?.sourceUrl, result.lavalink?.info?.uri].map((u) => (u ? extractVideoId(String(u)) : null)).find((v) => v && VIDEO_ID.test(v));
