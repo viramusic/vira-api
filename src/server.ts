@@ -22,6 +22,7 @@ import { importSpotifyPlaylist } from "./providers/spotifyImport.js";
 import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, updateCachedUser, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
+import { monochromeProvider } from "./providers/monochrome.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 
@@ -477,6 +478,12 @@ export async function buildServer() {
   // What share links open. No sign-in needed.
   app.get("/api/v1/share/tracks/:videoId", async (req, reply) => {
     const { videoId } = req.params as { videoId: string };
+    // Monochrome songs are shared as "mc." and their id, with ":" written as ".".
+    if (/^mc\.[\w.-]{8,80}$/.test(videoId)) {
+      const item = await monochromeProvider.getTrack!(`monochrome:${videoId.slice(3).replace(/\./g, ":")}`).catch(() => null);
+      if (!item) return reply.code(404).send({ error: { code: "NOT_FOUND", message: "Song not found" } });
+      return { item };
+    }
     if (!VIDEO_ID.test(videoId)) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Invalid track id" } });
     const { item } = await cached(`share:song:${videoId}`, { ttl: 86400, keep: (v) => v.item !== null }, async () => {
       const loaded = await lavalink.loadTracks(`https://www.youtube.com/watch?v=${videoId}`).catch(() => null);
@@ -1283,6 +1290,16 @@ export async function buildServer() {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     const settings = await prisma.userSettings.upsert({ where: { userId: r.user!.id }, update: {}, create: { userId: r.user!.id } });
     return { settings };
+  });
+
+  // Display name, saved on the account so it follows the person to every device.
+  app.patch("/api/v1/me", async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const body = z.object({ username: z.string().trim().min(1).max(40) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Use 1 to 40 characters" } });
+    await prisma.user.update({ where: { id: r.user!.id }, data: { username: body.data.username } });
+    updateCachedUser(r.user!.id, { username: body.data.username });
+    return { username: body.data.username };
   });
 
   // Profile pictures. The app shrinks the picture to a small square before sending it.
