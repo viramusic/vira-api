@@ -1,7 +1,7 @@
 {
-  "version": "0.3.0",
-  "notes": "New look options: pick Classic, Float or Studio in Settings > Appearance > Layout. Float has a pill menu up top and a floating player.",
-  "date": "2026-12-20T22:19:08.768Z",
-  "file": "Vira_0.3.0_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFhZcVR4VnBRaWgrVGNiTDNqMDUweGxsc2ZucGJFLy9IOFlaVWFCQ1plaHExOXE3eVgrSnVRNHk1NWZhS0Y1dFdRNDhzWGZmTVArT3EycXdIaWU4N0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODA1MTQ4CWZpbGU6VmlyYV8wLjMuMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjAKNU0zNTlraFZuS2JGQVJLa292eUZhY2FXU2pYdm5zQnVCQWh6Zjc4Vlc1MWJ6bTFsYjJiL3dGY0tLblJBRGo5T0JCMHE4UEgrNjgzeDF4ZGEvV01WQnc9PQo="
+  "version": "0.3.1",
+  "notes": "Switched audio provider: songs now stream from a new source, with lossless quality available.",
+  "date": "2026-12-20T22:32:15.599Z",
+  "file": "Vira_0.3.1_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGFoakY0ZFNvTDF3TFRHWXFXOVFKRFFEQlNBa0pRMjgxMjE0b2dKSFBib3dhRE5mczBpNFJtZFlvUXlZR3Z3ZWp4K0ovQWsvRnpyanNsNXpPeUd2VGdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODA1OTM1CWZpbGU6VmlyYV8wLjMuMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjEKem4zMjU3V2JRZjhnRmM5RzlCeEtiMUZsWVRHYkRlTGovRkRDMnVoa1dGSGZzM29LRmlPVGtBM0tUbnlteGxuSEwzYWFtZUpGdUdWeGRJNmE1a0phQnc9PQo="
 }
