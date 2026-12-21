@@ -1,3 +1,4 @@
+import { registerArtistCatalog } from "./services/artistCatalog.js";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { startAppleImportStream } from "./appleImportStream.js";
 import cors from "@fastify/cors";
@@ -550,6 +551,7 @@ export async function buildServer() {
   });
 
   // Artists
+  registerArtistCatalog(app);
   app.get("/api/v1/artists/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const provider = getProvider(id.split(":")[0]);

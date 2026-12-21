@@ -105,6 +105,33 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
     // fall through to normal query resolution
   }
 
+  // Prefer Monochrome first when requested (audio source priority).
+  const wantsMonochrome = input.provider === "monochrome" || String(input.trackId || "").startsWith("monochrome:");
+  if (wantsMonochrome) {
+    const rawId = String(input.trackId || "").replace(/^monochrome:/, "").trim();
+    if (rawId) {
+      const mc = await monochromeProvider.resolveByTrackId(rawId, quality).catch(() => {
+        logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying YouTube");
+        return null;
+      });
+      if (mc?.url) {
+        logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
+        return {
+          track: { title: input.query || "Track", artist: null, artwork: null },
+          playable: true,
+          playbackType: "full",
+          source: "monochrome",
+          url: mc.url,
+        };
+      }
+    }
+    // Monochrome unavailable/missing: fall back to YouTube audio.
+    if (input.query) {
+      const lavalinkResult = await tryLavalinkResolve(input.query, undefined, quality);
+      if (lavalinkResult) return lavalinkResult;
+    }
+  }
+
   if (input.trackId) {
     track = await getTrackById(input.trackId);
   } else if (input.query) {
