@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyBaseLogger, RawServerDefault, RawRequestDe
 import { z } from "zod";
 import { cached } from "../cache/cache.js";
 
-type Artist = { id: number; name: string; picture_big?: string };
+type Artist = { id: number; name: string; picture_big?: string; picture_medium?: string; picture_xl?: string };
 type Album = { id: number; title: string; cover_big?: string; release_date: string; record_type: string };
 type Song = { id: number; title: string; artist: Artist; duration: number; album?: Album; isrc?: string };
 type Page<T> = { data: T[]; next?: string };
@@ -17,7 +17,7 @@ async function catalog<T>(path: string): Promise<T> {
   });
 }
 
-const artist = (a: Artist) => ({ id: a.id, name: a.name, image: a.picture_big || "" });
+const artist = (a: Artist) => ({ id: a.id, name: a.name, image: a.picture_big || a.picture_medium || a.picture_xl || "" });
 const song = (t: Song) => ({
   id: "deezer:" + t.id, title: t.title, artist: t.artist.name, duration: t.duration,
   album: t.album?.title || "", cover: t.album?.cover_big || "", isrc: t.isrc,
@@ -60,6 +60,16 @@ export async function artistProfile(input: { id?: string; name?: string }) {
 
 export function registerArtistCatalog<L extends FastifyBaseLogger>(app: FastifyInstance<RawServerDefault, RawRequestDefaultExpression<RawServerDefault>, RawReplyDefaultExpression<RawServerDefault>, L>) {
   const id = z.string().regex(/^[1-9]\d{0,14}$/);
+  app.get("/api/v1/catalog/artist/photo", async (req, reply) => {
+    const parsed = z.object({ name: z.string().trim().min(1).max(180) }).safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: { message: "Choose an artist." } });
+    try {
+      const match = await findArtist(parsed.data.name);
+      return { image: match?.picture_medium || (match ? artist(match).image : "") };
+    } catch {
+      return reply.code(502).send({ error: { message: "Artist photo unavailable." } });
+    }
+  });
   app.get("/api/v1/catalog/artist", async (req, reply) => {
     const parsed = z.union([z.object({ id }), z.object({ name: z.string().trim().min(1).max(180) })]).safeParse(req.query);
     if (!parsed.success) return reply.code(400).send({ error: { message: "Choose an artist." } });

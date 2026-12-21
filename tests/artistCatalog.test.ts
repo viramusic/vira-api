@@ -34,3 +34,17 @@ it("paginates release tracks in order and rejects nonnumeric ids", async () => {
   expect((await app.inject("/api/v1/catalog/releases/bad")).statusCode).toBe(400);
   await app.close();
 });
+
+it("looks up the artist photo without loading the discography", async () => {
+  const app = Fastify();
+  registerArtistCatalog(app);
+  const request = vi.fn(async () => Response.json({ data: [
+    { name: "Band", picture_medium: "artist.jpg" }
+  ] }));
+  vi.stubGlobal("fetch", request);
+  const res = await app.inject("/api/v1/catalog/artist/photo?name=band");
+  expect(res.json()).toEqual({ image: "artist.jpg" });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect((await app.inject("/api/v1/catalog/artist/photo?name=other")).json()).toEqual({ image: "" });
+  await app.close();
+});
