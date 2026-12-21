@@ -1,20 +1,7 @@
 {
   "version": "0.3.9",
-  "notes": "In the new portable build, click an artist’s name to play their top songs, browse all songs, albums, singles and EPs, or discover similar artists.",
-  "date": "2026-12-21T01:48:35.422Z",
-  "file": "Vira_0.3.8_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFlpOFd4ZEtGRmdIT0MvZ2g1NjZEZ1N3b0dVQ2hmaUJLcVZmbmx6b3hYR0E0Y0ppNnlkL3Y3TS9ZL0hxT1R5N0xxV21QK1U0NzNpeml5ZEc3QTNQVEFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODE3NzE1CWZpbGU6VmlyYV8wLjMuOF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjgKVUJMb0J2RHp6OHlrTmpzd3NDWmNvTWdoV0Eram40Z0pIdmtNSVdJUG04REhYVFJYU283TWlIWUN2T3NUNEpnQ2VBRHJnTTUvR2VwK1R0Mm1UZGZ0RHc9PQo=",
-  "portable": {
-    "file": "Vira-0.3.8-x64.zip",
-    "size": 18577906,
-    "sha256": "74e73c1953302cba760d2cfe1472dfd05ff8fa648752230d6b35196272102b36",
-    "version": "0.3.8",
-    "signed": false,
-    "executable": {
-      "file": "vira.exe",
-      "size": 5866496,
-      "sha256": "c2b582e6c1c9371c2f53be9b49be21126645a7e0ea2cd404f9a240e287db136a"
-    },
-    "notes": "Click an artist name to browse top songs, albums, singles, EPs and similar artists. Extract the ZIP before running vira.exe."
-  }
+  "notes": "Click an artist's name to play their top songs, browse all songs, albums, singles and EPs, and discover similar artists.",
+  "date": "2026-12-21T02:46:06.680Z",
+  "file": "Vira_0.3.9_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFU0eXNyblM4OUZRdXJJaVczak5NbmhjL2pGWGZzc2RDUTVWSkJIV3NGYk1DV1NmVTZoMVhEUWpMeTBXQWd2Yy9UZjZ5TG54S2l1eDRCSXZEUlM4T2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODIxMTc1CWZpbGU6VmlyYV8wLjMuOV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4zLjkKK2NDYy8waDVHOWY5VDFXVVpvc0pTNkxLalorL0hLK2ZoeWtmM2p5Yjl1emtzY3drenBYb2I5N1FpSk9OcUNnQjV0TVN3ZngyMTNzcHZLNGltWWtWQWc9PQo="
 }
