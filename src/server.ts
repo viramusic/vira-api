@@ -589,7 +589,8 @@ export async function buildServer() {
   });
 
   // Playback resolve
-  app.get("/api/v1/resolve/:query", async (req, reply) => {
+  // Playing music gets its own allowance, so history, device sync and artist photos can't use it up.
+  app.get("/api/v1/resolve/:query", { config: { rateLimit: { max: 150, timeWindow: "1 minute" } } }, async (req, reply) => {
     const { query } = req.params as { query: string };
     const q = req.query as any;
     const quality = q?.quality === "lossless" ? "lossless" : q?.quality === "high" ? "high" : "auto";
@@ -756,7 +757,7 @@ export async function buildServer() {
     return { items };
   });
 
-  app.post("/api/v1/history", async (req, reply) => {
+  app.post("/api/v1/history", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     const body = z.object({
       provider: z.string().optional().nullable(),
