@@ -76,7 +76,12 @@ export async function buildServer() {
   // Simple API key auth (optional by env; always enforced for key management endpoints)
   app.addHook("preHandler", async (req, reply) => {
     const path = (req.routeOptions.url || req.url || "").toString();
-    if (path === "/api/v1/health" || path.startsWith("/docs") || path.startsWith("/api/v1/auth")) return;
+    if (
+      path === "/api/v1/health" ||
+      path.startsWith("/docs") ||
+      path.startsWith("/api/v1/auth") ||
+      path === "/api/import/apple-music"
+    ) return;
     if (!env.apiKeyRequired) return;
     // Allow user session bearer tokens through (auth middleware enforces per-route).
     const auth = String(req.headers.authorization || "");
