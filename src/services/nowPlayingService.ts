@@ -15,6 +15,28 @@ export type NowPlaying = {
 const STALE_MS = 35_000; // devices report every 10 seconds while playing
 const byUser = new Map<string, NowPlaying>();
 
+/** Devices listening live for changes, so one that's been taken over can pause straight away. */
+const listeners = new Map<string, Set<(np: NowPlaying | null) => void>>();
+
+export function watchNowPlaying(userId: string, fn: (np: NowPlaying | null) => void): () => void {
+  let set = listeners.get(userId);
+  if (!set) listeners.set(userId, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set!.delete(fn);
+    if (set!.size === 0) listeners.delete(userId);
+  };
+}
+
+function announce(userId: string, before: NowPlaying | null) {
+  const now = getNowPlaying(userId);
+  // Only a change of device or of playing/paused is news; position updates every 10 seconds aren't.
+  if (before?.deviceId === now?.deviceId && before?.isPlaying === now?.isPlaying) return;
+  for (const fn of listeners.get(userId) ?? []) {
+    try { fn(now); } catch { /* a closed stream */ }
+  }
+}
+
 const fresh = (s: NowPlaying | undefined) => (s && Date.now() - s.updatedAt < STALE_MS ? s : null);
 
 export function getNowPlaying(userId: string): NowPlaying | null {
@@ -31,6 +53,7 @@ export function reportNowPlaying(userId: string, report: Omit<NowPlaying, "updat
   if (start || mine || !current.isPlaying) {
     // A paused device only keeps its place if nothing else is playing.
     if (report.isPlaying || mine) byUser.set(userId, { ...report, updatedAt: Date.now() });
+    announce(userId, current);
     return { active: true, current: getNowPlaying(userId) };
   }
   return { active: false, current };

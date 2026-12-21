@@ -27,7 +27,7 @@ import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, update
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
 import { monochromeProvider } from "./providers/monochrome.js";
-import { getLastPlayback, getNowPlaying, reportNowPlaying, saveLastPlayback } from "./services/nowPlayingService.js";
+import { getLastPlayback, getNowPlaying, reportNowPlaying, saveLastPlayback, watchNowPlaying } from "./services/nowPlayingService.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 
@@ -1326,6 +1326,27 @@ export async function buildServer() {
   app.get("/api/v1/me/now-playing", async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     return { nowPlaying: getNowPlaying(r.user!.id), last: await getLastPlayback(r.user!.id).catch(() => null) };
+  });
+  // A live feed of the person's playback, so a device that's been taken over pauses at once
+  // instead of on its next 10-second check-in. Server-sent events over a normal authed request.
+  app.get("/api/v1/me/now-playing/stream", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    for (const [name, value] of Object.entries(reply.getHeaders())) {
+      if (value !== undefined) reply.raw.setHeader(name, value);
+    }
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+      "Connection": "keep-alive",
+    });
+    const send = (data: unknown) => reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    send({ nowPlaying: getNowPlaying(r.user!.id) });
+    const stop = watchNowPlaying(r.user!.id, (np) => send({ nowPlaying: np }));
+    // Proxies drop quiet connections; a comment every 25 seconds keeps it open.
+    const ping = setInterval(() => reply.raw.write(": ping\n\n"), 25_000);
+    req.raw.on("close", () => { clearInterval(ping); stop(); });
   });
   app.put("/api/v1/me/now-playing", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
