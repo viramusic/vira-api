@@ -21,7 +21,8 @@ import { lavalink } from "./lavalink/client.js";
 import { extractVideoId } from "./providers/youtubeStream.js";
 import { warmYtDlp, ytDlpStatus } from "./providers/ytDlpWorker.js";
 import { importSpotifyPlaylist } from "./providers/spotifyImport.js";
-import { importAppleMusicPlaylist, parseAppleMusicPlaylistUrl, trackMatchKey, normalizeMatchText } from "./providers/appleMusicImport.js";
+import { trackMatchKey, normalizeMatchText } from "./providers/appleMusicImport.js";
+import { importPlaylistFromUrl, parseImportUrl, SOURCE_LABEL, type ImportSource } from "./providers/playlistImport.js";
 import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, updateCachedUser, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
@@ -598,6 +599,7 @@ export async function buildServer() {
       provider: typeof q?.provider === "string" ? q.provider : undefined,
       trackId: typeof q?.trackId === "string" ? q.trackId : undefined,
       quality,
+      cleanOnly: q?.clean === "1",
     }, q?.fresh === "1");
     if (result.url && /\.googlevideo\.com\//.test(result.url) && !servedLocally(req)) {
       const id = [q?.sourceUrl, result.lavalink?.info?.uri].map((u) => (u ? extractVideoId(String(u)) : null)).find((v) => v && VIDEO_ID.test(v));
@@ -1604,27 +1606,27 @@ export async function buildServer() {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
   }, async (req, reply) => {
     const body = z.object({ url: z.string().min(1).max(2000) }).safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "A public Apple Music playlist URL is required." } });
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "A public playlist link is required." } });
 
-    let parsedUrl: { url: string; playlistId: string; storefront: string };
+    let parsedUrl: { source: ImportSource; url: string; playlistId: string };
     try {
-      parsedUrl = parseAppleMusicPlaylistUrl(body.data.url);
+      parsedUrl = parseImportUrl(body.data.url);
     } catch (err: any) {
       return reply.code(400).send({ error: { code: "INVALID_URL", message: err?.message || "Invalid Apple Music playlist URL." } });
     }
 
-    const cacheKey = `apple:${parsedUrl.playlistId}`;
+    const cacheKey = `${parsedUrl.source}:${parsedUrl.playlistId}`;
     const cachedPreview = appleMusicCacheGet(cacheKey);
     if (cachedPreview) return { ...cachedPreview, cached: true };
 
     try {
-      const playlist = await importAppleMusicPlaylist(parsedUrl.url);
+      const playlist = await importPlaylistFromUrl(parsedUrl.url, (u) => lavalink.loadTracks(u));
       appleMusicCacheSet(cacheKey, playlist);
       return playlist;
     } catch (err: any) {
-      const message = err?.message || "Failed to import Apple Music playlist.";
+      const message = err?.message || "Failed to import that playlist.";
       const code = /not found|private|unavailable/i.test(message) ? "NOT_FOUND"
-        : /invalid|only .*apple|playlist url/i.test(message) ? "INVALID_URL"
+        : /invalid|only .*apple|playlist (url|link)|paste/i.test(message) ? "INVALID_URL"
         : "IMPORT_FAILED";
       return reply.code(code === "NOT_FOUND" ? 404 : code === "INVALID_URL" ? 400 : 502).send({ error: { code, message } });
     }
@@ -1639,31 +1641,31 @@ export async function buildServer() {
       url: z.string().min(1).max(2000),
       name: z.string().min(1).max(120).optional(),
     }).safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "A valid Apple Music playlist URL is required." } });
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "A public playlist link is required." } });
 
-    let parsedUrl: { url: string; playlistId: string; storefront: string };
+    let parsedUrl: { source: ImportSource; url: string; playlistId: string };
     try {
-      parsedUrl = parseAppleMusicPlaylistUrl(body.data.url);
+      parsedUrl = parseImportUrl(body.data.url);
     } catch (err: any) {
       return reply.code(400).send({ error: { code: "INVALID_URL", message: err?.message || "Invalid Apple Music playlist URL." } });
     }
 
-    const cacheKey = `apple:${parsedUrl.playlistId}`;
+    const cacheKey = `${parsedUrl.source}:${parsedUrl.playlistId}`;
     let playlist = appleMusicCacheGet(cacheKey);
     if (!playlist) {
       try {
-        playlist = await importAppleMusicPlaylist(parsedUrl.url);
+        playlist = await importPlaylistFromUrl(parsedUrl.url, (u) => lavalink.loadTracks(u));
         appleMusicCacheSet(cacheKey, playlist);
       } catch (err: any) {
-        const message = err?.message || "Failed to import Apple Music playlist.";
+        const message = err?.message || "Failed to import that playlist.";
         const code = /not found|private|unavailable/i.test(message) ? "NOT_FOUND"
-          : /invalid|only .*apple|playlist url/i.test(message) ? "INVALID_URL"
+          : /invalid|only .*apple|playlist (url|link)|paste/i.test(message) ? "INVALID_URL"
           : "IMPORT_FAILED";
         return reply.code(code === "NOT_FOUND" ? 404 : code === "INVALID_URL" ? 400 : 502).send({ error: { code, message } });
       }
     }
 
-    const chosenName = String(body.data.name || playlist.title || "Imported Apple Music Playlist").trim().slice(0, 120) || playlist.title;
+    const chosenName = String(body.data.name || playlist.title || `Imported ${SOURCE_LABEL[parsedUrl.source]} Playlist`).trim().slice(0, 120) || playlist.title;
     const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : [];
 
     startAppleImportStream(reply);
@@ -1807,12 +1809,12 @@ export async function buildServer() {
           providerId: db.providerId || (typeof db.id === "string" ? db.id : null),
           sourceUrl: db.sourceUrl || t.url || null,
           metadata: {
-            appleMusicId: t.songId,
-            appleMusicUrl: t.url,
+            sourceId: t.songId,
+            sourceUrl: t.url,
             explicit: t.explicit,
             originalPosition: t.index,
             matched: true,
-            importedFrom: "apple_music",
+            importedFrom: parsedUrl.source,
           },
         };
       }
@@ -1823,27 +1825,27 @@ export async function buildServer() {
         albumTitle: t.album || null,
         artwork: t.artwork || null,
         duration: Math.round((t.durationMs || 0) / 1000),
-        provider: "apple_music",
-        providerId: t.songId ? `apple_music:${t.songId}` : null,
+        provider: parsedUrl.source,
+        providerId: t.songId ? `${parsedUrl.source}:${t.songId}` : null,
         sourceUrl: t.url || null,
         metadata: {
-          appleMusicId: t.songId,
-          appleMusicUrl: t.url,
+          sourceId: t.songId,
+          sourceUrl: t.url,
           explicit: t.explicit,
           originalPosition: t.index,
           matched: false,
-          importedFrom: "apple_music",
+          importedFrom: parsedUrl.source,
         },
       };
     });
 
     const description = [
-      `Imported from Apple Music - ${playlist.creator || "Unknown creator"}`,
+      `Imported from ${SOURCE_LABEL[parsedUrl.source]}${playlist.creator ? ` - ${playlist.creator}` : ""}`,
       playlist.url ? `Source: ${playlist.url}` : null,
     ].filter(Boolean).join("\n");
 
     // Upsert by source playlist id for this user (same as Spotify behavior).
-    const sourceTag = `[source:apple_music:${parsedUrl.playlistId}]`;
+    const sourceTag = `[source:${parsedUrl.source}:${parsedUrl.playlistId}]`;
     const existing = await prisma.playlist.findFirst({
       where: { userId: r.user!.id, description: { contains: sourceTag } },
       select: { id: true },
@@ -1884,7 +1886,7 @@ export async function buildServer() {
         description: created.description,
         artwork: created.artwork,
         trackCount: created._count?.items ?? created.items.length,
-        source: "apple_music",
+        source: parsedUrl.source,
         sourcePlaylistId: parsedUrl.playlistId,
       },
       imported: tracks.length,

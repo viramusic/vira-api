@@ -1,7 +1,7 @@
 {
-  "version": "0.4.0",
-  "notes": "New Studio layout: a labeled sidebar, a now-playing bar up top that glows with the song's colours, and cleaner type. Click the song at the top to open lyrics with the cover, song info and seek bar. Artist photos next to artist names.",
-  "date": "2026-12-21T05:45:30.579Z",
-  "file": "Vira_0.4.0_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGVId3VUNzNFaU9FRGZEL2s2aSt3eVZMQmZadll3MGwyRTdoazFvZHJnUDRqNTEwcTY3cHg4TDN4STlFKy83ZUNnUkZQODNzVmdqWlh4WmZCRmpGQkFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODMxOTMwCWZpbGU6VmlyYV8wLjQuMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40LjAKMVNxTjNULzBSZzJYK0VkNXFGdTdsU3RhOXU5U2lVZ0RGeERpUjdyKzg5ekRDNk9TcU54T2U2eTMzQmdsTHA0Z09EZm5vUXVCTlR5ZjNOT01YU3hnQ2c9PQo="
+  "version": "0.4.1",
+  "notes": "Transfer playlists from SoundCloud and YouTube Music, alongside Apple Music. Paste a link in Library to preview and import.",
+  "date": "2026-12-21T05:54:56.996Z",
+  "file": "Vira_0.4.1_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFVmbi9WL2kzbUVtZDVqUHptdERGNzJNSThlN2t6bzRvRkk3WFdMb1E3MGU5MmpWaFVTWmtrNkhtcXQzRmFBdjZSVWNybG1lRlJlM3BhS0xxSFE0VndZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODMyNDk2CWZpbGU6VmlyYV8wLjQuMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40LjEKUHo0Y2IrS1NwWnVoNlA0cTZwQW5IbFhkK01tT2JRZTZqUnRKR0g3MFNoT2JxcjNUeXBwZzVaeUJsWUE5RkZUbXFGSGhxSUV6a05MZUNZNE1IZFZvQ2c9PQo="
 }

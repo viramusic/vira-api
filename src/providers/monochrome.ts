@@ -83,8 +83,47 @@ function mapTrack(t: any): NormalizedTrack | null {
     playbackType: "full",
     sourceUrl: undefined,
     isrc: t.isrc || null,
+    explicit: t.explicit === true,
     attribution: "Monochrome",
   };
+}
+
+const songKey = (t: { title: string; artist: { name: string } }) =>
+  `${t.title}|${t.artist.name}`.toLowerCase().replace(/\s*[([]feat[^)\]]*[)\]]/g, "").replace(/[^a-z0-9|]+/g, "");
+const isDjMix = (t: NormalizedTrack) => /\bdj mix\b|\[mixed\]|\(mixed\)/i.test(`${t.title} ${t.album?.title || ""}`);
+
+/**
+ * Monochrome lists the explicit and clean releases of a song, plus DJ-mix copies, as separate tracks.
+ * Keep the order, but put DJ mixes last and drop a clean copy when the explicit one is in the results.
+ */
+export function rankVersions(tracks: NormalizedTrack[]): NormalizedTrack[] {
+  const explicitKeys = new Set(tracks.filter((t) => t.explicit && !isDjMix(t)).map(songKey));
+  const kept = tracks.filter((t) => t.explicit || isDjMix(t) || !explicitKeys.has(songKey(t)));
+  return [...kept.filter((t) => !isDjMix(t)), ...kept.filter(isDjMix)];
+}
+
+/**
+ * Finds another playable release of a song: used when a track has no stream, or to swap a clean copy
+ * for the explicit one. Returns the stream of the best match, or null.
+ */
+export async function resolveAlternateVersion(
+  query: string,
+  want: { title: string; artist: string; skipId?: string; preferExplicit?: boolean },
+  quality?: string,
+): Promise<{ id: string; stream: any } | null> {
+  const results = await monochromeProvider.searchTracks(query, 12, 0).catch(() => [] as NormalizedTrack[]);
+  const key = songKey({ title: want.title, artist: { name: want.artist } });
+  const titleKey = key.split("|")[0];
+  const candidates = (await Promise.resolve(results))
+    .filter((t) => t.id !== want.skipId && !isDjMix(t))
+    .filter((t) => songKey(t) === key || songKey(t).split("|")[0] === titleKey)
+    .sort((a, b) => Number(Boolean(b.explicit) && want.preferExplicit !== false) - Number(Boolean(a.explicit) && want.preferExplicit !== false));
+  for (const c of candidates.slice(0, 4)) {
+    const raw = c.id.replace(/^monochrome:/, "");
+    const stream = await monochromeProvider.resolveByTrackId(raw, quality).catch(() => null);
+    if (stream?.url) return { id: c.id, stream };
+  }
+  return null;
 }
 
 function normalizeQuality(q?: string): "lossless" | "high" | "low" {
@@ -106,7 +145,8 @@ export const monochromeProvider: MusicProvider & { resolveByTrackId: (id: string
     }
     const json = await res.json() as any;
     const items = Array.isArray(json?.tracks) ? json.tracks : [];
-    return items.map(mapTrack).filter(Boolean).slice(offset, offset + limit) as NormalizedTrack[];
+    const mapped = items.map(mapTrack).filter(Boolean) as NormalizedTrack[];
+    return rankVersions(mapped).slice(offset, offset + limit);
   },
 
   async getTrack(id) {

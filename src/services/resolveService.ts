@@ -4,7 +4,7 @@ import { lavalink } from "../lavalink/client.js";
 import { logger } from "../config/logger.js";
 import { cached } from "../cache/cache.js";
 import { extractVideoId } from "../providers/youtubeStream.js";
-import { monochromeProvider } from "../providers/monochrome.js";
+import { monochromeProvider, resolveAlternateVersion } from "../providers/monochrome.js";
 import type { NormalizedTrack, PlaybackType } from "../providers/types.js";
 
 export interface PlaybackResolution {
@@ -32,7 +32,7 @@ export async function getTrackById(id: string): Promise<NormalizedTrack | null> 
 }
 
 type AudioQuality = "auto" | "high" | "lossless";
-type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string; quality?: AudioQuality };
+type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string; quality?: AudioQuality; /** Keep clean releases instead of swapping in the explicit one. */ cleanOnly?: boolean };
 
 /** Stream links say when they stop working. Keep them until ten minutes before that. */
 function linkLifetime(result: PlaybackResolution): number {
@@ -45,7 +45,7 @@ function linkLifetime(result: PlaybackResolution): number {
 export async function resolvePlayback(input: ResolveInput, fresh = false): Promise<PlaybackResolution> {
   const isYouTube = Boolean(input.sourceUrl && /youtube\.com|youtu\.be/i.test(input.sourceUrl));
   const videoId = isYouTube ? extractVideoId(input.sourceUrl!) : null;
-  const key = videoId ? `yt:${videoId}` : JSON.stringify([input.sourceUrl, input.trackId, input.query, input.provider]);
+  const key = videoId ? `yt:${videoId}` : JSON.stringify([input.sourceUrl, input.trackId, input.query, input.provider, input.cleanOnly ? "clean" : ""]);
   // Links only work from the server that asked for them, so they stay out of the shared cache.
   return cached(`resolve:${key}`, { ttl: linkLifetime, local: true, refresh: fresh }, () => resolveUncached(input));
 }
@@ -110,10 +110,30 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
   if (wantsMonochrome) {
     const rawId = String(input.trackId || "").replace(/^monochrome:/, "").trim();
     if (rawId) {
-      const mc = await monochromeProvider.resolveByTrackId(rawId, quality).catch(() => {
+      // Look up the song so a clean copy can be swapped for the explicit release, and a copy with no stream for one that has.
+      const info = await monochromeProvider.getTrack!(rawId).catch(() => null);
+      let mc: any = null;
+      if (info && !info.explicit && !input.cleanOnly) {
+        const alt = await resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: true }, quality).catch(() => null);
+        if (alt?.stream?.url && alt.id !== info.id) {
+          const altInfo = await monochromeProvider.getTrack!(alt.id).catch(() => null);
+          if (altInfo?.explicit) {
+            logger.info({ stage: "resolve.monochrome.explicit_swap" }, "Playing the explicit release instead of the clean one");
+            mc = alt.stream;
+          }
+        }
+      }
+      if (!mc) mc = await monochromeProvider.resolveByTrackId(rawId, quality).catch(() => {
         logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying YouTube");
         return null;
       });
+      if (!mc?.url && info) {
+        const alt = await resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: !input.cleanOnly }, quality).catch(() => null);
+        if (alt?.stream?.url) {
+          logger.info({ stage: "resolve.monochrome.alternate" }, "Track had no stream; playing another release of the same song");
+          mc = alt.stream;
+        }
+      }
       if (mc?.url) {
         logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
         return {

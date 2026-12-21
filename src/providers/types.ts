@@ -27,6 +27,7 @@ export interface NormalizedTrack {
   lavalinkEncoded?: string | null;
   sourceUrl?: string | null;
   isrc?: string | null;
+  explicit?: boolean;
   genre?: string | null;
   tags?: string[];
   attribution?: string | null;
