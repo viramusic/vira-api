@@ -108,7 +108,10 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
   if (input.trackId) {
     track = await getTrackById(input.trackId);
   } else if (input.query) {
-    const provider = input.provider && ["jamendo", "musicbrainz", "lavalink", "spotify"].includes(input.provider) ? [input.provider] : null;
+    // Keep general search parallel, but only start YouTube playback search on fallback.
+    const provider = input.provider && ["jamendo", "musicbrainz", "lavalink", "spotify"].includes(input.provider)
+      ? [input.provider]
+      : ["monochrome"];
     const results = await searchTracks(input.query, 5, 0, provider);
     track = results[0] ?? null;
   }
@@ -129,7 +132,10 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
   if ((track.provider === "monochrome" || input.provider === "monochrome") && track.id) {
     const raw = String(track.id).replace(/^monochrome:/, "");
     if (raw) {
-      const mc = await monochromeProvider.resolveByTrackId(raw, quality);
+      const mc = await monochromeProvider.resolveByTrackId(raw, quality).catch(() => {
+        logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying Lavalink");
+        return null;
+      });
       if (mc?.url) {
         logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
         return { track, playable: true, playbackType: "full", source: "monochrome", url: mc.url, reason: undefined };
@@ -139,7 +145,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
 
   // 1) Provider-direct playback (Jamendo authorized stream URL)
   const provider = getProvider(track.provider);
-  if (provider?.resolvePlayback) {
+  if (track.provider !== "monochrome" && provider?.resolvePlayback) {
     const resolved = await provider.resolvePlayback(track);
     if (resolved?.url) {
       logger.info({ stage: "resolve.provider_direct.ok", provider: track.provider, ms: Date.now() - started }, "Resolved via provider direct URL");
