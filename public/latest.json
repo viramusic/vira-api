@@ -1,7 +1,7 @@
 {
-  "version": "0.4.1",
-  "notes": "Transfer playlists from SoundCloud and YouTube Music, alongside Apple Music. Paste a link in Library to preview and import.",
-  "date": "2026-12-21T05:54:56.996Z",
-  "file": "Vira_0.4.1_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFVmbi9WL2kzbUVtZDVqUHptdERGNzJNSThlN2t6bzRvRkk3WFdMb1E3MGU5MmpWaFVTWmtrNkhtcXQzRmFBdjZSVWNybG1lRlJlM3BhS0xxSFE0VndZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODMyNDk2CWZpbGU6VmlyYV8wLjQuMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40LjEKUHo0Y2IrS1NwWnVoNlA0cTZwQW5IbFhkK01tT2JRZTZqUnRKR0g3MFNoT2JxcjNUeXBwZzVaeUJsWUE5RkZUbXFGSGhxSUV6a05MZUNZNE1IZFZvQ2c9PQo="
+  "version": "0.4.2",
+  "notes": "Spotify and Apple Music import buttons now show their own icons, matching SoundCloud and YouTube Music. Signing in on the web takes you back to open.vira.wtf.",
+  "date": "2026-12-21T06:11:25.468Z",
+  "file": "Vira_0.4.2_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGFtelc1QklBZEQ5bHhheVEzMllXTWlrVFkyRENnV0l2WVIzcmJPUzEvWnJGL1dSUTZmdW9MekczbElZcXAxam9XUnhjZ2I4Z3pJTlBpTXhwSTIxOWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODMzNDg1CWZpbGU6VmlyYV8wLjQuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40LjIKeXJUNis2VFM0bzZzU1owVHVselNDV2RBUkpER0NGYjhyQUlPRXpUYmRnbFFsWEcrZm5lTExRaUlOMFNvcEFyOEhWNEZIcXprTWFBeGxqTDFzWEdYQXc9PQo="
 }
