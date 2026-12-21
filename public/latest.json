@@ -1,7 +1,7 @@
 {
-  "version": "0.4.2",
-  "notes": "Spotify and Apple Music import buttons now show their own icons, matching SoundCloud and YouTube Music. Signing in on the web takes you back to open.vira.wtf.",
-  "date": "2026-12-21T06:11:25.468Z",
-  "file": "Vira_0.4.2_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGFtelc1QklBZEQ5bHhheVEzMllXTWlrVFkyRENnV0l2WVIzcmJPUzEvWnJGL1dSUTZmdW9MekczbElZcXAxam9XUnhjZ2I4Z3pJTlBpTXhwSTIxOWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODMzNDg1CWZpbGU6VmlyYV8wLjQuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40LjIKeXJUNis2VFM0bzZzU1owVHVselNDV2RBUkpER0NGYjhyQUlPRXpUYmRnbFFsWEcrZm5lTExRaUlOMFNvcEFyOEhWNEZIcXprTWFBeGxqTDFzWEdYQXc9PQo="
+  "version": "0.4.3",
+  "notes": "Crossfade between songs, instant device switching, more lyrics found, and songs start faster",
+  "date": "2026-12-21T14:35:45.418Z",
+  "file": "Vira_0.4.3_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFRZZEpxVUlDZDV6NkdWY2V0Qm5SckJLK0JIZUt5L3FiRmpmM3lCa3RPb3RzM2F2SVZvamo0c1V0STJUb05IK0w3dDZLaXNSQnVyNVd4RCtNZDZxMFF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODYzNzQ1CWZpbGU6VmlyYV8wLjQuM194NjQtc2V0dXAuZXhlCXZlcnNpb246MC40LjMKUTlqMDRkM0I0NVFpNDFwOU41S1JIdlZSSmc1YlRwRjFXZktTQ25OdGtlU0pjZkxQL2d4L0dkS0N2ZjVLNUR5TFdqRXdtNUowRWM1aCtsLzNkOXBrQVE9PQo="
 }
