@@ -19,6 +19,7 @@ import { lavalink } from "./lavalink/client.js";
 import { extractVideoId } from "./providers/youtubeStream.js";
 import { warmYtDlp, ytDlpStatus } from "./providers/ytDlpWorker.js";
 import { importSpotifyPlaylist } from "./providers/spotifyImport.js";
+import { importAppleMusicPlaylist, parseAppleMusicPlaylistUrl, trackMatchKey, normalizeMatchText } from "./providers/appleMusicImport.js";
 import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, updateCachedUser, linkOAuthAccount, signInOAuth, type OAuthProfile } from "./services/authService.js";
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
@@ -1567,6 +1568,331 @@ export async function buildServer() {
       const message = err instanceof Error ? err.message : "Spotify import failed";
       return reply.code(400).send({ error: { code: "SPOTIFY_IMPORT_FAILED", message } });
     }
+  });
+
+﻿  // --- Apple Music playlist import ---
+  const appleMusicPreviewCache = new Map<string, { expiresAt: number; value: any }>();
+  const APPLE_MUSIC_CACHE_TTL_MS = 10 * 60 * 1000;
+  const appleMusicCacheGet = (key: string) => {
+    const hit = appleMusicPreviewCache.get(key);
+    if (!hit) return null;
+    if (hit.expiresAt < Date.now()) { appleMusicPreviewCache.delete(key); return null; }
+    return hit.value;
+  };
+  const appleMusicCacheSet = (key: string, value: any) => {
+    // small bounded cache
+    if (appleMusicPreviewCache.size > 100) {
+      const now = Date.now();
+      for (const [k, v] of appleMusicPreviewCache) if (v.expiresAt < now) appleMusicPreviewCache.delete(k);
+      if (appleMusicPreviewCache.size > 100) {
+        const first = appleMusicPreviewCache.keys().next().value;
+        if (first) appleMusicPreviewCache.delete(first);
+      }
+    }
+    appleMusicPreviewCache.set(key, { expiresAt: Date.now() + APPLE_MUSIC_CACHE_TTL_MS, value });
+  };
+
+  app.post("/api/import/apple-music", {
+    config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+  }, async (req, reply) => {
+    const body = z.object({ url: z.string().min(1).max(2000) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "A public Apple Music playlist URL is required." } });
+
+    let parsedUrl: { url: string; playlistId: string; storefront: string };
+    try {
+      parsedUrl = parseAppleMusicPlaylistUrl(body.data.url);
+    } catch (err: any) {
+      return reply.code(400).send({ error: { code: "INVALID_URL", message: err?.message || "Invalid Apple Music playlist URL." } });
+    }
+
+    const cacheKey = `apple:${parsedUrl.playlistId}`;
+    const cachedPreview = appleMusicCacheGet(cacheKey);
+    if (cachedPreview) return { ...cachedPreview, cached: true };
+
+    try {
+      const playlist = await importAppleMusicPlaylist(parsedUrl.url);
+      appleMusicCacheSet(cacheKey, playlist);
+      return playlist;
+    } catch (err: any) {
+      const message = err?.message || "Failed to import Apple Music playlist.";
+      const code = /not found|private|unavailable/i.test(message) ? "NOT_FOUND"
+        : /invalid|only .*apple|playlist url/i.test(message) ? "INVALID_URL"
+        : "IMPORT_FAILED";
+      return reply.code(code === "NOT_FOUND" ? 404 : code === "INVALID_URL" ? 400 : 502).send({ error: { code, message } });
+    }
+  });
+
+  // Creates the playlist on Vira, matching songs against the existing music DB. Streams NDJSON progress events.
+  app.post("/api/import/apple-music/create", {
+    config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+  }, async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const body = z.object({
+      url: z.string().min(1).max(2000),
+      name: z.string().min(1).max(120).optional(),
+    }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "A valid Apple Music playlist URL is required." } });
+
+    let parsedUrl: { url: string; playlistId: string; storefront: string };
+    try {
+      parsedUrl = parseAppleMusicPlaylistUrl(body.data.url);
+    } catch (err: any) {
+      return reply.code(400).send({ error: { code: "INVALID_URL", message: err?.message || "Invalid Apple Music playlist URL." } });
+    }
+
+    const cacheKey = `apple:${parsedUrl.playlistId}`;
+    let playlist = appleMusicCacheGet(cacheKey);
+    if (!playlist) {
+      try {
+        playlist = await importAppleMusicPlaylist(parsedUrl.url);
+        appleMusicCacheSet(cacheKey, playlist);
+      } catch (err: any) {
+        const message = err?.message || "Failed to import Apple Music playlist.";
+        const code = /not found|private|unavailable/i.test(message) ? "NOT_FOUND"
+          : /invalid|only .*apple|playlist url/i.test(message) ? "INVALID_URL"
+          : "IMPORT_FAILED";
+        return reply.code(code === "NOT_FOUND" ? 404 : code === "INVALID_URL" ? 400 : 502).send({ error: { code, message } });
+      }
+    }
+
+    const chosenName = String(body.data.name || playlist.title || "Imported Apple Music Playlist").trim().slice(0, 120) || playlist.title;
+    const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+      "Connection": "keep-alive",
+    });
+
+    let closed = false;
+    reply.raw.on("close", () => { closed = true; });
+    const send = (event: any) => {
+      if (closed) return;
+      try { reply.raw.write(JSON.stringify(event) + "\n"); } catch { closed = true; }
+    };
+
+    send({ type: "start", total: tracks.length, title: chosenName });
+
+    const matched: any[] = [];
+    const unmatched: any[] = [];
+    const seenMatchKeys = new Set<string>();
+
+    // Concurrency-limited matcher against existing music DB.
+    const concurrency = 6;
+    let cursor = 0;
+    let completed = 0;
+
+    const normalize = (s: string) => normalizeMatchText(s);
+    const matchTrack = async (t: any) => {
+      const titleNorm = normalize(t.title);
+      const artistNorm = normalize(t.artist);
+      if (!titleNorm) return null;
+
+      // 1) Exact case-insensitive title+artist match in DB.
+      const exact = await prisma.track.findFirst({
+        where: {
+          title: { equals: t.title, mode: "insensitive" },
+          artistName: { equals: t.artist, mode: "insensitive" },
+        },
+        select: { id: true, provider: true, providerId: true, title: true, artistName: true, albumTitle: true, artwork: true, duration: true, sourceUrl: true, isrc: true },
+      }).catch(() => null);
+      if (exact) return exact;
+
+      // 2) Normalized containment: find candidates by title contains first meaningful token, then compare normalized.
+      const titleToken = titleNorm.split(" ").filter((w: string) => w.length >= 3).slice(0, 3).join(" ");
+      if (titleToken) {
+        const candidates = await prisma.track.findMany({
+          where: {
+            title: { contains: titleToken, mode: "insensitive" },
+            ...(artistNorm ? { artistName: { contains: artistNorm.split(" ")[0] || artistNorm, mode: "insensitive" } } : {}),
+          },
+          take: 15,
+          select: { id: true, provider: true, providerId: true, title: true, artistName: true, albumTitle: true, artwork: true, duration: true, sourceUrl: true, isrc: true },
+        }).catch(() => [] as any[]);
+
+        let best: any = null;
+        let bestScore = 0;
+        for (const c of candidates) {
+          const cTitle = normalize(c.title);
+          const cArtist = normalize(c.artistName || "");
+          let score = 0;
+          if (cTitle === titleNorm) score += 3;
+          else if (cTitle && (cTitle.includes(titleNorm) || titleNorm.includes(cTitle))) score += 2;
+          if (artistNorm && cArtist === artistNorm) score += 3;
+          else if (artistNorm && cArtist && (cArtist.includes(artistNorm) || artistNorm.includes(cArtist))) score += 1;
+          if (score > bestScore) { bestScore = score; best = c; }
+        }
+        // Require a strong enough match (title+artist both reasonably close).
+        if (best && bestScore >= 4) return best;
+      }
+
+      // 3) Last resort: quick search in existing providers (best-effort, limited).
+      try {
+        const q = `${t.artist} ${t.title}`.trim().slice(0, 120);
+        if (q) {
+          const results = await searchTracks(q, 5, 0);
+          const wantKey = trackMatchKey(t.title, t.artist);
+          const found = results.find((r: any) => trackMatchKey(r.title || "", r.artist?.name || "") === wantKey)
+            || results.find((r: any) => {
+              const rt = normalize(r.title || "");
+              const ra = normalize(r.artist?.name || "");
+              return rt === titleNorm && (!artistNorm || ra === artistNorm || ra.includes(artistNorm) || artistNorm.includes(ra));
+            });
+          if (found) return {
+            id: found.id,
+            provider: found.provider,
+            providerId: found.id?.includes(":") ? found.id.split(":").slice(1).join(":") : found.id,
+            title: found.title,
+            artistName: found.artist?.name || t.artist,
+            albumTitle: found.album?.title || t.album || null,
+            artwork: found.artwork || t.artwork || null,
+            duration: found.duration || Math.round((t.durationMs || 0) / 1000),
+            sourceUrl: found.sourceUrl || null,
+            isrc: found.isrc || null,
+          };
+        }
+      } catch {
+        // ignore search failures
+      }
+      return null;
+    };
+
+    const worker = async () => {
+      while (true) {
+        if (closed) return;
+        const i = cursor++;
+        if (i >= tracks.length) return;
+        const t = tracks[i];
+        try {
+          const match = await matchTrack(t);
+          if (match) {
+            matched.push({ sourceIndex: i, track: t, match });
+          } else {
+            unmatched.push({ sourceIndex: i, track: t });
+          }
+        } catch {
+          unmatched.push({ sourceIndex: i, track: t, error: "Match failed" });
+        }
+        completed++;
+        send({ type: "progress", completed, total: tracks.length, matched: matched.length, unmatched: unmatched.length, current: { title: t.title, artist: t.artist, index: t.index } });
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(concurrency, Math.max(1, tracks.length)) }, () => worker());
+    await Promise.all(workers);
+    if (closed) return;
+
+    // Preserve original order in the created playlist.
+    const byIndex = new Map<number, any>();
+    for (const m of matched) byIndex.set(m.sourceIndex, m);
+    const unmatchedSet = new Set(unmatched.map((u) => u.sourceIndex));
+
+    const playlistTracksData = tracks.map((t: any, i: number) => {
+      const m = byIndex.get(i);
+      if (m?.match) {
+        const db = m.match;
+        return {
+          position: i,
+          trackId: typeof db.id === "string" && !db.id.includes(":") ? db.id : undefined,
+          title: t.title,
+          artistName: t.artist,
+          albumTitle: t.album || db.albumTitle || null,
+          artwork: t.artwork || db.artwork || null,
+          duration: Math.round((t.durationMs || 0) / 1000) || Math.round(db.duration || 0),
+          provider: db.provider || null,
+          providerId: db.providerId || (typeof db.id === "string" ? db.id : null),
+          sourceUrl: db.sourceUrl || t.url || null,
+          metadata: {
+            appleMusicId: t.songId,
+            appleMusicUrl: t.url,
+            explicit: t.explicit,
+            originalPosition: t.index,
+            matched: true,
+            importedFrom: "apple_music",
+          },
+        };
+      }
+      return {
+        position: i,
+        title: t.title,
+        artistName: t.artist,
+        albumTitle: t.album || null,
+        artwork: t.artwork || null,
+        duration: Math.round((t.durationMs || 0) / 1000),
+        provider: "apple_music",
+        providerId: t.songId ? `apple_music:${t.songId}` : null,
+        sourceUrl: t.url || null,
+        metadata: {
+          appleMusicId: t.songId,
+          appleMusicUrl: t.url,
+          explicit: t.explicit,
+          originalPosition: t.index,
+          matched: false,
+          importedFrom: "apple_music",
+        },
+      };
+    });
+
+    const description = [
+      `Imported from Apple Music - ${playlist.creator || "Unknown creator"}`,
+      playlist.url ? `Source: ${playlist.url}` : null,
+    ].filter(Boolean).join("\n");
+
+    // Upsert by source playlist id for this user (same as Spotify behavior).
+    const sourceTag = `[source:apple_music:${parsedUrl.playlistId}]`;
+    const existing = await prisma.playlist.findFirst({
+      where: { userId: r.user!.id, description: { contains: sourceTag } },
+      select: { id: true },
+    });
+
+    const taggedDesc = [description, sourceTag].join(" ");
+    const created = existing
+      ? await prisma.playlist.update({
+          where: { id: existing.id },
+          data: {
+            name: chosenName,
+            description: taggedDesc,
+            artwork: playlist.artwork || null,
+            items: {
+              deleteMany: {},
+              create: playlistTracksData,
+            },
+          },
+          include: { items: { orderBy: { position: "asc" } }, _count: { select: { items: true } } },
+        })
+      : await prisma.playlist.create({
+          data: {
+            userId: r.user!.id,
+            name: chosenName,
+            description: taggedDesc,
+            artwork: playlist.artwork || null,
+            isPublic: false,
+            items: { create: playlistTracksData },
+          },
+          include: { items: { orderBy: { position: "asc" } }, _count: { select: { items: true } } },
+        });
+
+    const result = {
+      type: "done",
+      playlist: {
+        id: created.id,
+        name: created.name,
+        description: created.description,
+        artwork: created.artwork,
+        trackCount: created._count?.items ?? created.items.length,
+        source: "apple_music",
+        sourcePlaylistId: parsedUrl.playlistId,
+      },
+      imported: tracks.length,
+      matched: matched.length,
+      unmatched: unmatched.length,
+      unmatchedTracks: unmatched.map((u: any) => ({ index: u.track.index, title: u.track.title, artist: u.track.artist })),
+      warnings: playlist.warnings || [],
+    };
+    send(result);
+    if (!closed) reply.raw.end();
   });
 
   // Compatibility with existing Vira frontend (minimal, no frontend rebuild)
