@@ -45,7 +45,7 @@ const schema = z.object({
   DISCORD_CLIENT_SECRET: z.string().optional().default(""),
   DISCORD_REDIRECT_URI: z.string().optional().default(""),
 
-  APP_WEB_URL: z.string().optional().default("http://localhost:1420"),
+  APP_WEB_URL: z.string().optional().default("https://open.vira.wtf"),
 });
 
 const parsed = schema.safeParse(process.env);

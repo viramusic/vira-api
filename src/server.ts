@@ -174,9 +174,9 @@ export async function buildServer() {
   const DESKTOP_REDIRECT = /^http:\/\/127\.0\.0\.1:\d{2,5}\/[a-zA-Z0-9]{32,64}$/;
   function safeRedirect(requested: unknown) {
     if (DESKTOP_REDIRECT.test(String(requested || ""))) return String(requested);
-    const fallback = (env.appWebUrl || "http://localhost:1420").replace(/\/+$/, "");
+    const fallback = (env.appWebUrl || "https://open.vira.wtf").replace(/\/+$/, "");
     const url = String(requested || "").replace(/\/+$/, "");
-    const allowed = [fallback, "http://localhost:1420", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"];
+    const allowed = [fallback, "https://open.vira.wtf", "http://localhost:1420", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"];
     return allowed.includes(url) ? url : fallback;
   }
 
@@ -292,7 +292,7 @@ export async function buildServer() {
     if (provider !== "google" && provider !== "discord") return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Unsupported provider" } });
     const st = typeof state === "string" ? oauthStates.get(state) : null;
     if (st) oauthStates.delete(String(state));
-    const redirectTo = st?.redirectTo || env.appWebUrl || "http://localhost:1420";
+    const redirectTo = st?.redirectTo || env.appWebUrl || "https://open.vira.wtf";
     const desktop = DESKTOP_REDIRECT.test(redirectTo);
     const fail = (message: string) =>
       reply.redirect(`${redirectTo}${desktop ? "?error=" : "/?oauth_error="}${encodeURIComponent(message)}`);
