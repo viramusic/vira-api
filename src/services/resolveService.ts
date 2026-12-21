@@ -5,6 +5,7 @@ import { logger } from "../config/logger.js";
 import { cached } from "../cache/cache.js";
 import { extractVideoId } from "../providers/youtubeStream.js";
 import { monochromeProvider, resolveAlternateVersion } from "../providers/monochrome.js";
+import { cleanedQueries, pickVersion } from "./songMatch.js";
 import type { NormalizedTrack, PlaybackType } from "../providers/types.js";
 
 export interface PlaybackResolution {
@@ -160,7 +161,27 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
       ? [input.provider]
       : ["monochrome"];
     const results = await searchTracks(input.query, 5, 0, provider);
-    track = results[0] ?? null;
+    track = pickVersion(input.query, results, input.cleanOnly);
+    if (!track && provider[0] === "monochrome") {
+      // Names from videos find nothing, or the wrong song, until the extras are gone.
+      for (const q of cleanedQueries(input.query)) {
+        track = pickVersion(q, await searchTracks(q, 12, 0, provider), input.cleanOnly);
+        if (track) {
+          logger.info({ stage: "resolve.monochrome.cleaned_name" }, "Found the song after tidying its name");
+          break;
+        }
+      }
+    }
+    track ??= results[0] ?? null;
+    if (track?.provider === "monochrome" && track.explicit === false && !input.cleanOnly) {
+      // Only a clean copy so far: look further down the results for the explicit one.
+      const q = `${track.artist.name} ${track.title}`;
+      const better = pickVersion(q, await searchTracks(q, 25, 0, provider));
+      if (better?.explicit) {
+        logger.info({ stage: "resolve.monochrome.explicit_swap" }, "Playing the explicit release instead of the clean one");
+        track = better;
+      }
+    }
   }
 
   if (!track && input.query) {
