@@ -1,4 +1,5 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import { startAppleImportStream } from "./appleImportStream.js";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -1663,13 +1664,7 @@ export async function buildServer() {
     const chosenName = String(body.data.name || playlist.title || "Imported Apple Music Playlist").trim().slice(0, 120) || playlist.title;
     const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : [];
 
-    reply.hijack();
-    reply.raw.writeHead(200, {
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      "X-Accel-Buffering": "no",
-      "Connection": "keep-alive",
-    });
+    startAppleImportStream(reply);
 
     let closed = false;
     reply.raw.on("close", () => { closed = true; });
