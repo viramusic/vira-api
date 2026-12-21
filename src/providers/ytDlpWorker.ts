@@ -5,14 +5,21 @@ import { logger } from "../config/logger.js";
 // Starting Python and loading yt-dlp takes longer than looking up a song, so one process stays open.
 // It reads one JSON request per line and answers in any order.
 const WORKER = `
-import json, sys, threading
+import json, os, shutil, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 out = sys.stdout
 sys.stdout = sys.stderr
 import yt_dlp
 lock = threading.Lock()
 OPTIONS = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, "socket_timeout": 10,
-           "cachedir": False}
+           "cachedir": False,
+           # YouTube's checks need JavaScript; Node is already on the server.
+           "js_runtimes": {"node": {}}}
+# Cookies from a signed-in YouTube account get past "Sign in to confirm you're not a bot".
+COOKIES = os.environ.get("VIRA_YTDLP_COOKIES") or ""
+if COOKIES and not os.path.isfile(COOKIES):
+    sys.stderr.write("VIRA_YTDLP_COOKIES file not found: " + COOKIES + chr(10))
+    COOKIES = ""
 AUDIO_FORMATS = {
     "auto": "bestaudio[ext=m4a]/bestaudio/best",
     "high": "bestaudio[ext=m4a]/bestaudio[abr>=160]/bestaudio/best",
@@ -30,8 +37,20 @@ def resolve(request):
     try:
         # Always a new YoutubeDL: YouTube answers 403 to links from one that was used before.
         audio = AUDIO_FORMATS.get(request.get("quality") or "auto", AUDIO_FORMATS["auto"])
-        with yt_dlp.YoutubeDL({**OPTIONS, "format": VIDEO if request.get("video") else audio}) as ydl:
-            info = ydl.extract_info(request["url"], download=False)
+        options = {**OPTIONS, "format": VIDEO if request.get("video") else audio}
+        jar = None
+        if COOKIES:
+            # yt-dlp writes cookies back when it's done, so each lookup gets its own copy.
+            fd, jar = tempfile.mkstemp(suffix=".txt")
+            os.close(fd)
+            shutil.copyfile(COOKIES, jar)
+            options["cookiefile"] = jar
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(request["url"], download=False)
+        finally:
+            if jar:
+                os.remove(jar)
         parts = info.get("requested_formats") or [info]
         send({"id": request["id"], "urls": [part["url"] for part in parts]})
     except Exception as error:

@@ -5,3 +5,7 @@ dist
 !.env.example
 *.log
 uploads
+
+# YouTube login cookies for yt-dlp: never commit
+youtube-cookies.txt
+*cookies*.txt
