@@ -1,7 +1,7 @@
 {
-  "version": "0.4.11",
-  "notes": "Crossfade now blends songs properly: the next song loads ahead of time. Your Discord status shows the song's title and has a Play Song button.",
-  "date": "2026-12-22T22:20:52.542Z",
-  "file": "Vira_0.4.11_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFlTR0xsa2xnQ3dabWNUdVVybVRRZXVDcEhrQjViQTlHZnlpMU1zU3UwOFRqL0pnUEIrU1RYc0lCakFSSGQybUJXRUlBVUp4cm5Td3IvNDEzV1doMVFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTc4MDUyCWZpbGU6VmlyYV8wLjQuMTFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNC4xMQpKTGFGWVRxVFU3L09ibHNPeVJsbVA3Wmo2NFpIaU5mOVR1M0ZpUWJhSzRHZEJQZHhjUFpKVFVFKzNuUGxxay9CcWNCQ0hITy9XREtaTFR5YmZsMWxEZz09Cg=="
+  "version": "0.4.12",
+  "notes": "Your Discord status now says Listening to, followed by the song's title.",
+  "date": "2026-12-22T22:30:50.145Z",
+  "file": "Vira_0.4.12_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFJzdS9DN0Z4WXc0S2hIdmEvZlgyV0wzNTZqOU5rWitVUnlCSUdJTnVsekF2OWdRdWsrNklDRUZzK0dEQm13NWd1NW9tYk5HUWVwUUI0cjZ6N3cvWmdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTc4NjUwCWZpbGU6VmlyYV8wLjQuMTJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNC4xMgovbkU5RjdTa0JDazJhbEh3YjlBdkUreXo1RWxjK1NDTDVTazhzb3VCVmFUN3h6VWF6YzNRWlNTTWJaZnQyalUzMFB3SUUwN3JsL0dLNVJsaTdFRjJCQT09Cg=="
 }
