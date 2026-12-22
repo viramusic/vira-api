@@ -28,6 +28,8 @@ import { registerEmail, loginEmail, logoutByToken, getUserBySessionToken, update
 import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth.js";
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
 import { monochromeProvider } from "./providers/monochrome.js";
+import { openStream, registerListenRoutes } from "./routes/listen.js";
+import { getMixes, getMixSeeds, mixesSchema, saveMixes } from "./services/myMixesService.js";
 import { getLastPlayback, getNowPlaying, reportNowPlaying, saveLastPlayback, watchNowPlaying } from "./services/nowPlayingService.js";
 import { z } from "zod";
 import crypto from "node:crypto";
@@ -555,6 +557,7 @@ export async function buildServer() {
 
   // Artists
   registerArtistCatalog(app);
+  registerListenRoutes(app, requireUser);
   await registerGitHubWebhook(app);
   app.get("/api/v1/artists/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
@@ -811,7 +814,22 @@ export async function buildServer() {
   app.delete("/api/v1/history", async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     await prisma.listeningHistory.deleteMany({ where: { userId: r.user!.id } });
+    // Mixes are made from the history, so they go with it.
+    await prisma.dailyMix.deleteMany({ where: { userId: r.user!.id } });
     return { ok: true };
+  });
+
+  // My Mixes, the same on every device: today's mixes, and the artists to make any missing ones from.
+  app.get("/api/v1/me/mixes", async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const [mixes, seeds] = await Promise.all([getMixes(r.user!.id), getMixSeeds(r.user!.id)]);
+    return { mixes, seeds };
+  });
+  app.put("/api/v1/me/mixes", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
+    const body = mixesSchema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: "Those mixes can't be saved" } });
+    return { mixes: await saveMixes(r.user!.id, body.data.mixes) };
   });
 
   // Playlists (auth required)
@@ -1335,22 +1353,10 @@ export async function buildServer() {
   // instead of on its next 10-second check-in. Server-sent events over a normal authed request.
   app.get("/api/v1/me/now-playing/stream", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
-    for (const [name, value] of Object.entries(reply.getHeaders())) {
-      if (value !== undefined) reply.raw.setHeader(name, value);
-    }
-    reply.hijack();
-    reply.raw.writeHead(200, {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      "X-Accel-Buffering": "no",
-      "Connection": "keep-alive",
-    });
-    const send = (data: unknown) => reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    let stop = () => {};
+    const { send } = openStream(req, reply, () => stop());
     send({ nowPlaying: getNowPlaying(r.user!.id) });
-    const stop = watchNowPlaying(r.user!.id, (np) => send({ nowPlaying: np }));
-    // Proxies drop quiet connections; a comment every 25 seconds keeps it open.
-    const ping = setInterval(() => reply.raw.write(": ping\n\n"), 25_000);
-    req.raw.on("close", () => { clearInterval(ping); stop(); });
+    stop = watchNowPlaying(r.user!.id, (np) => send({ nowPlaying: np }));
   });
   app.put("/api/v1/me/now-playing", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
