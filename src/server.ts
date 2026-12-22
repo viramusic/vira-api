@@ -1,4 +1,5 @@
 import { registerArtistCatalog } from "./services/artistCatalog.js";
+import { registerGitHubWebhook } from "./routes/githubWebhook.js";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { startAppleImportStream } from "./appleImportStream.js";
 import cors from "@fastify/cors";
@@ -83,7 +84,8 @@ export async function buildServer() {
       path === "/api/v1/health" ||
       path.startsWith("/docs") ||
       path.startsWith("/api/v1/auth") ||
-      path === "/api/import/apple-music"
+      path === "/api/import/apple-music" ||
+      path.startsWith("/hooks/") // checked by its own signature
     ) return;
     if (!env.apiKeyRequired) return;
     // Allow user session bearer tokens through (auth middleware enforces per-route).
@@ -553,6 +555,7 @@ export async function buildServer() {
 
   // Artists
   registerArtistCatalog(app);
+  await registerGitHubWebhook(app);
   app.get("/api/v1/artists/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const provider = getProvider(id.split(":")[0]);
