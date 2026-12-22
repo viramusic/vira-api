@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOST_GRACE_MS, endRoom, isHostCode, joinRoom, newCode, openRoom, peekRoom, updateRoom, type RoomEvent } from "../src/services/listenService.js";
+import { HOST_GRACE_MS, endRoom, isHostCode, joinRoom, newCode, openRoom, peekRoom, requestSongs, updateRoom, type RoomEvent } from "../src/services/listenService.js";
 
 const host = { id: "host", username: "Ana" };
 const guest = { id: "guest", username: "Ben" };
-const state = { track: { id: "1", title: "Song", artist: "A" }, next: null, position: 5, at: Date.now(), isPlaying: true, moving: true };
+const state = { track: { id: "1", title: "Song", artist: "A" }, next: null, upcoming: [], open: true, position: 5, at: Date.now(), isPlaying: true, moving: true };
 
 afterEach(() => vi.useRealTimers());
 
@@ -47,6 +47,24 @@ describe("listening rooms", () => {
     again();
     vi.advanceTimersByTime(HOST_GRACE_MS + 1);
     expect(peekRoom(code)).toBeNull();
+  });
+
+  it("sends guests' songs to the host's newest window, and only when that's allowed", () => {
+    const code = openRoom(host);
+    updateRoom(host, code, state);
+    const song = { id: "2", title: "Two", artist: "B" };
+    const old: RoomEvent[] = [], now: RoomEvent[] = [], ben: RoomEvent[] = [];
+    joinRoom(host, code, (e) => old.push(e));
+    expect(requestSongs(guest.id, code, [song])).toBe("missing"); // not in the room
+    joinRoom(guest, code, (e) => ben.push(e));
+    expect(requestSongs(guest.id, code, [song])).toBe("away"); // the host's app is too old
+    joinRoom(host, code, (e) => now.push(e), true);
+    expect(requestSongs(guest.id, code, [song])).toBe("ok");
+    expect(now.at(-1)).toEqual({ request: { by: "Ben", tracks: [song] } });
+    expect([...old, ...ben].some((e) => "request" in e)).toBe(false);
+    updateRoom(host, code, { ...state, open: false });
+    expect(requestSongs(guest.id, code, [song])).toBe("closed");
+    endRoom(code, host.id);
   });
 
   it("ends the host's old room when they open another", () => {

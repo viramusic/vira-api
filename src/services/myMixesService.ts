@@ -6,7 +6,7 @@ export const MAX_MIXES = 6;
 
 const text = z.string().max(400);
 const link = z.string().max(1500).regex(/^https?:\/\//);
-const trackSchema = z.object({
+export const trackSchema = z.object({
   id: text.min(1),
   title: text.min(1),
   artist: text,

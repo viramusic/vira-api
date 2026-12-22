@@ -8,6 +8,10 @@ export type RoomState = {
   track: Record<string, unknown> | null;
   /** The song after this one, so guests can get it ready. */
   next: Record<string, unknown> | null;
+  /** What's coming up, for everyone to see. */
+  upcoming: Record<string, unknown>[];
+  /** Whether guests may add songs. */
+  open: boolean;
   /** Seconds into the song at `at` (server time, ms). */
   position: number;
   at: number;
@@ -15,8 +19,9 @@ export type RoomState = {
   /** False while the host's song is still loading, so its position isn't moving yet. */
   moving: boolean;
 };
-export type RoomEvent = { host: string; people: string[]; state: RoomState | null } | { ended: true };
-type Member = { userId: string; name: string; send: (e: RoomEvent) => void };
+export type RoomEvent = { host: string; people: string[]; state: RoomState | null } | { ended: true } | { request: { by: string; tracks: Record<string, unknown>[] } };
+/** `takesRequests`: a host whose app knows what to do with a guest's song. Older ones don't. */
+type Member = { userId: string; name: string; send: (e: RoomEvent) => void; takesRequests: boolean };
 type Room = { code: string; hostId: string; hostName: string; state: RoomState | null; members: Set<Member>; closing: ReturnType<typeof setTimeout> | null };
 
 /** How long a room waits for its host to come back, for example from a reload. */
@@ -83,11 +88,11 @@ export function endRoom(code: string, userId: string): boolean {
 }
 
 /** Joins and gets the room as it is now, then every change. Returns how to leave, or why it can't be joined. */
-export function joinRoom(user: { id: string; username: string }, code: string, send: (e: RoomEvent) => void): (() => void) | "missing" | "full" {
+export function joinRoom(user: { id: string; username: string }, code: string, send: (e: RoomEvent) => void, takesRequests = false): (() => void) | "missing" | "full" {
   const room = rooms.get(code);
   if (!room) return "missing";
   if (room.members.size >= MAX_PEOPLE && user.id !== room.hostId) return "full";
-  const member: Member = { userId: user.id, name: user.username, send };
+  const member: Member = { userId: user.id, name: user.username, send, takesRequests };
   room.members.add(member);
   if (user.id === room.hostId && room.closing) {
     clearTimeout(room.closing);
@@ -99,6 +104,23 @@ export function joinRoom(user: { id: string; username: string }, code: string, s
     if (user.id === room.hostId && ![...room.members].some((m) => m.userId === user.id)) hostGone(room);
     tell(room, view(room));
   };
+}
+
+/** Someone in the room adds songs. They go to the host's app, which owns the queue. */
+export function requestSongs(userId: string, code: string, tracks: Record<string, unknown>[]): "ok" | "missing" | "closed" | "away" {
+  const room = rooms.get(code);
+  const guest = room && [...room.members].find((m) => m.userId === userId);
+  if (!room || !guest || userId === room.hostId) return "missing";
+  if (room.state && !room.state.open) return "closed";
+  // Only the host's newest window, so a song isn't added twice.
+  const host = [...room.members].filter((m) => m.userId === room.hostId && m.takesRequests).pop();
+  if (!host) return "away";
+  try {
+    host.send({ request: { by: guest.name, tracks } });
+    return "ok";
+  } catch {
+    return "away";
+  }
 }
 
 /** For the invite: whose room it is and what's on. */
