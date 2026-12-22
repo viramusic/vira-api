@@ -1,4 +1,4 @@
-﻿import { resolveWithWorker } from "./ytDlpWorker.js";
+﻿import { resolveWithWorker, youtubeBlocked } from "./ytDlpWorker.js";
 
 // Best-effort YouTube audio URL resolver for browser playback.
 // Tries local yt-dlp first (reliable), then public Piped instances as fallback.
@@ -60,6 +60,7 @@ async function resolveWithPiped(sourceUrl: string, quality: "auto" | "high" | "l
 }
 
 export async function resolveYouTubeAudio(sourceUrl: string, quality: "auto" | "high" | "lossless" = "auto"): Promise<string | null> {
+  if (youtubeBlocked()) return null;
   // yt-dlp is most reliable for getting the correct track's audio.
   const viaYtDlp = await resolveWithWorker(sourceUrl, quality);
   if (viaYtDlp) return viaYtDlp;

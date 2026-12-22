@@ -70,6 +70,21 @@ let lastError: string | null = null;
 /** For the health check: whether songs can be turned into playable links, and if not, why. */
 export const ytDlpStatus = () => ({ running: !!worker, lastError });
 
+const BLOCK_MS = 15 * 60_000;
+let blockedUntil = 0;
+
+/**
+ * True for a while after YouTube asked this server to prove it isn't a bot. It asks for every song then,
+ * and finding out takes seconds each time, which the app could spend playing the video itself.
+ */
+export const youtubeBlocked = () => Date.now() < blockedUntil;
+
+/** Notes whether YouTube is refusing this server, from how a lookup went. Other errors are about one video. */
+export function noteYouTubeAnswer(error: string | null) {
+  if (!error) blockedUntil = 0;
+  else if (/not a bot/i.test(error)) blockedUntil = Date.now() + BLOCK_MS;
+}
+
 let worker: ChildProcess | null = null;
 let nextId = 1;
 const waiting = new Map<number, (urls: string[] | null) => void>();
@@ -95,6 +110,7 @@ function start(): ChildProcess {
     try {
       const message = JSON.parse(line) as { id: number; urls?: string[]; error?: string };
       lastError = message.error ?? null;
+      noteYouTubeAnswer(lastError);
       if (message.error) logger.warn({ err: message.error }, "yt-dlp could not resolve a song");
       waiting.get(message.id)?.(message.urls?.length && message.urls.every((u) => /^https?:\/\//i.test(u)) ? message.urls : null);
     } catch {
@@ -147,6 +163,7 @@ const ATTEMPTS = 4;
 
 /** Links that were checked to play all the way through. */
 async function askForWorking(request: { url: string; video?: boolean; quality?: "auto" | "high" | "lossless" }): Promise<string[] | null> {
+  if (youtubeBlocked()) return null;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     const urls = await ask(request);
     if (!urls) return null;
