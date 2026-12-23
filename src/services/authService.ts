@@ -4,7 +4,7 @@ import { env } from "../config/env.js";
 import { prisma } from "../db/prisma.js";
 import { HttpError } from "../http/errors.js";
 import { canGetEmail, isPopularEmail } from "./emailAddress.js";
-import { emailOn, sendPasswordNotice, sendVerification, tokenMatches, tokenUserId } from "./emailService.js";
+import { emailOn, sendPasswordNotice, sendReset, sendVerification, tokenMatches, tokenUserId } from "./emailService.js";
 import { decryptToken, encryptToken } from "./tokenCrypto.js";
 import {
   cleanUsername,
@@ -196,6 +196,48 @@ export async function setPassword(userId: string, input: { current?: string; pas
   for (const [hash, hit] of sessionCache) if (hit.user.id === userId && hash !== tokenHash) sessionCache.delete(hash);
   updateCachedUser(userId, { hasPassword: true });
   void sendPasswordNotice(user.email, !user.passwordHash);
+}
+
+/** Emails a link for choosing a new password. Says nothing about whether the account exists. */
+export async function requestReset(rawEmail: string): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { email: rawEmail.trim().toLowerCase() } });
+  if (user) await sendReset(user);
+}
+
+async function resetUser(token: string) {
+  const id = tokenUserId(token);
+  const user = id && (await prisma.user.findUnique({ where: { id } }));
+  return user && tokenMatches(token, user, "reset") ? user : null;
+}
+
+/** Whose password a reset link is for, or null if it doesn't work any more. */
+export async function checkResetLink(token: string): Promise<{ email: string } | null> {
+  const user = await resetUser(token);
+  return user && { email: user.email };
+}
+
+/** Uses a reset link: saves the password, signs out every device, and signs in here. */
+export async function resetPassword(token: string, password: string) {
+  const user = await resetUser(token);
+  if (!user) return null;
+  const passwordHash = await bcrypt.hash(password, 12);
+  const changed = await prisma.$transaction(async (tx) => {
+    // Only while the old password is still there, so two requests at once can't both use the link.
+    const { count } = await tx.user.updateMany({
+      where: { id: user.id, passwordHash: user.passwordHash },
+      data: { passwordHash, lastLoginAt: new Date(), ...(user.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }) },
+    });
+    if (!count) return false;
+    await tx.session.deleteMany({ where: { userId: user.id } });
+    // Nobody had proved this address was theirs, so whoever linked these may be someone else.
+    if (!user.emailVerifiedAt) await tx.account.deleteMany({ where: { userId: user.id } });
+    return true;
+  });
+  if (!changed) return null;
+  for (const [hash, hit] of sessionCache) if (hit.user.id === user.id) sessionCache.delete(hash);
+  void sendPasswordNotice(user.email, !user.passwordHash);
+  const session = await createSession(user.id);
+  return { user: toPublicUser({ ...user, passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? new Date(), lastLoginAt: new Date() }), ...session };
 }
 
 export async function loginEmail(input: { email: string; password: string }) {

@@ -76,6 +76,25 @@ This link works for ${o.hours} hours. Someone used ${o.email} to sign up for Vir
     };
 }
 
+export function resetEmail(o: { link: string; email: string }): Mail {
+    const what = `Use this link to choose a new password for ${o.email}. It works once, for one hour.`;
+    const ignore =
+        "Didn't ask for this? Ignore this email and your password stays the same.";
+    return {
+        subject: "Reset your Vira password",
+        html: layout({
+            title: "Reset your password",
+            preview: what,
+            body:
+                p(esc(what)) +
+                button("Choose a new password", o.link) +
+                `<p style="margin:0;font-size:14px;line-height:22px;color:#5d6b80">Button not working? Open this link instead:<br><a href="${esc(o.link)}" style="color:#1f5fbf;word-break:break-all">${esc(o.link)}</a></p>`,
+            footer: ignore,
+        }),
+        text: `Reset your password\n\n${what}\n\n${o.link}\n\n${ignore}\n`,
+    };
+}
+
 export function passwordEmail(o: { email: string; added: boolean }): Mail {
     const title = o.added
         ? "You added a password"

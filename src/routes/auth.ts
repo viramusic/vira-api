@@ -73,7 +73,7 @@ function unsealProfileTokens(profile: OAuthProfile): OAuthProfile {
             : profile.refreshToken,
     };
 }
-const loginFailKey = (email: string) =>
+export const loginFailKey = (email: string) =>
     `auth:login:fail:${crypto
         .createHash("sha256")
         .update(email.trim().toLowerCase())
