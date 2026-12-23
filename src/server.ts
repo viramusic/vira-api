@@ -136,14 +136,14 @@ export async function buildServer() {
             req.routeOptions?.url || (req.url || "").split("?")[0] || "",
         );
         if (
-            path === "/v1/health" ||
-            path === "/v1/live" ||
+            path === "/api/v1/health" ||
+            path === "/api/v1/live" ||
             path.startsWith("/docs") ||
-            path.startsWith("/v1/auth") ||
+            path.startsWith("/api/v1/auth") ||
             // Admin routes check x-admin-secret themselves, so a fresh deployment can create its first API key.
-            path === "/v1/admin" ||
-            path.startsWith("/v1/admin/") ||
-            path === "/v1/import/apple-music" ||
+            path === "/api/v1/admin" ||
+            path.startsWith("/api/v1/admin/") ||
+            path === "/api/import/apple-music" ||
             path.startsWith("/email/") ||
             path.startsWith("/hooks/") // checked by its own signature
         )

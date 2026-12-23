@@ -73,7 +73,7 @@ export function registerAccountRoutes(
     };
     // Mail scanners open links by themselves, so opening one only asks. The button confirms.
     app.get(
-        "/v1/auth/verify",
+        "/api/v1/auth/verify",
         { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const token = tokenOf(req);
@@ -88,7 +88,7 @@ export function registerAccountRoutes(
         },
     );
     app.post(
-        "/v1/auth/verify",
+        "/api/v1/auth/verify",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             if (!(await confirmEmail(tokenOf(req)))) return expired(reply);
@@ -102,7 +102,7 @@ export function registerAccountRoutes(
     );
 
     app.post(
-        "/v1/auth/verify/resend",
+        "/api/v1/auth/verify/resend",
         { config: { rateLimit: { max: 10, timeWindow: "10 minutes" } } },
         async (req, reply) => {
             const session = await requestSession(req);
@@ -148,7 +148,7 @@ export function registerAccountRoutes(
                 });
         },
     );
-    app.get("/v1/auth/inbox", async (req, reply) => {
+    app.get("/api/v1/auth/inbox", async (req, reply) => {
         const session = await requestSession(req);
         if (!session)
             return reply
@@ -160,7 +160,7 @@ export function registerAccountRoutes(
     });
 
     app.put(
-        "/v1/me/password",
+        "/api/v1/me/password",
         { config: { rateLimit: { max: 8, timeWindow: "15 minutes" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
