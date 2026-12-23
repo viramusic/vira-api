@@ -2,10 +2,11 @@ import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { env } from "../config/env.js";
 import { z } from "zod";
 
 /** api/public, where `npm run release` puts the installer and latest.json describing it. */
-const DIR = path.resolve(process.env.RELEASES_DIR || fileURLToPath(new URL("../../public", import.meta.url)));
+const DIR = path.resolve(env.paths.releases || fileURLToPath(new URL("../../public", import.meta.url)));
 const FILE = /^[\w.-]+\.exe$/;
 
 const releaseSchema = z.object({

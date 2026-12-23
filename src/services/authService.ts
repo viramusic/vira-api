@@ -1,8 +1,18 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { env } from "../config/env.js";
 import { prisma } from "../db/prisma.js";
+import { HttpError } from "../http/errors.js";
 import { canGetEmail, isPopularEmail } from "./emailAddress.js";
 import { emailOn, sendPasswordNotice, sendVerification, tokenMatches, tokenUserId } from "./emailService.js";
+import { decryptToken, encryptToken } from "./tokenCrypto.js";
+import {
+  cleanUsername,
+  normalizeUsernameKey,
+  USERNAME_HINT,
+  USERNAME_TAKEN,
+  usernamePattern,
+} from "./username.js";
 
 const SESSION_DAYS = 30;
 
@@ -44,26 +54,105 @@ function makeToken() {
   return crypto.randomBytes(48).toString("base64url");
 }
 
+function uniqueConflictTargets(err: unknown): string[] {
+  const e = err as { code?: unknown; meta?: { target?: unknown } } | null;
+  if (e?.code !== "P2002") return [];
+  const target = e.meta?.target;
+  if (Array.isArray(target)) return target.map(String);
+  if (typeof target === "string") return [target];
+  return [];
+}
+
+const isUsernameTaken = (err: unknown) =>
+  uniqueConflictTargets(err).some((t) => /username/i.test(t));
+
+const isEmailTaken = (err: unknown) =>
+  uniqueConflictTargets(err).some((t) => /email/i.test(t));
+
+/** Validates a username someone chose themselves. */
+export function parseUsername(raw: string): string {
+  const name = raw.trim().replace(/\s+/g, " ");
+  if (!usernamePattern.test(name)) throw new HttpError(400, USERNAME_HINT, "BAD_REQUEST");
+  return name;
+}
+
+/** Finds a free username, suffixing -2, -3... when the wanted one is taken. */
+export async function availableUsername(raw: string | undefined | null, fallback: string) {
+  const base = cleanUsername(raw, fallback);
+  for (let i = 0; i < 50; i++) {
+    const suffix = i === 0 ? "" : `-${i + 1}`;
+    const candidate = i === 0 ? base : `${base.slice(0, 40 - suffix.length).trimEnd()}${suffix}`;
+    const taken = await prisma.user.findUnique({
+      where: { usernameKey: normalizeUsernameKey(candidate) },
+      select: { id: true },
+    });
+    if (!taken) return candidate;
+  }
+  // Practically unreachable; fall back to a random suffix.
+  return `${base.slice(0, 30)}-${crypto.randomBytes(4).toString("hex")}`;
+}
+
 export async function registerEmail(input: { email: string; password: string; username?: string }) {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing && isVerified(existing)) throw Object.assign(new Error("Email already in use"), { statusCode: 409 });
-  if (!(await canGetEmail(email))) throw Object.assign(new Error("That address can't get email. Check it for typos."), { statusCode: 400 });
+  if (existing && isVerified(existing)) throw new HttpError(409, "Email already in use", "CONFLICT");
+  if (!(await canGetEmail(email))) throw new HttpError(400, "That address can't get email. Check it for typos.", "BAD_REQUEST");
   // Nobody proved the earlier sign-up was theirs, so it doesn't keep the address.
   if (existing) await removeUnverified(existing.id);
   const passwordHash = await bcrypt.hash(input.password, 12);
-  const username = (input.username?.trim() || email.split("@")[0] || "user").slice(0, 40);
-  const user = await prisma.user.create({
-    data: {
-      email,
-      username,
-      passwordHash,
-      provider: "email",
-      lastLoginAt: new Date(),
-      emailVerifiedAt: emailOn() ? null : new Date(),
-      settings: { create: {} },
-    },
-  });
+  let user;
+  if (input.username !== undefined) {
+    const username = parseUsername(input.username);
+    try {
+      user = await prisma.user.create({
+        data: {
+          email,
+          username,
+          usernameKey: normalizeUsernameKey(username),
+          passwordHash,
+          provider: "email",
+          lastLoginAt: new Date(),
+          emailVerifiedAt: emailOn() ? null : new Date(),
+          settings: { create: {} },
+        },
+      });
+    } catch (err) {
+      if (isUsernameTaken(err))
+        throw new HttpError(409, USERNAME_TAKEN, "USERNAME_TAKEN");
+      if (isEmailTaken(err))
+        throw new HttpError(409, "Email already in use", "CONFLICT");
+      throw err;
+    }
+  } else {
+    // Allocation can race with another sign-up choosing the same name; retry with the next suffix.
+    for (let attempt = 0; attempt < 5 && !user; attempt++) {
+      const username = await availableUsername(
+        undefined,
+        email.split("@")[0] || "user",
+      );
+      try {
+        user = await prisma.user.create({
+          data: {
+            email,
+            username,
+            usernameKey: normalizeUsernameKey(username),
+            passwordHash,
+            provider: "email",
+            lastLoginAt: new Date(),
+            emailVerifiedAt: emailOn() ? null : new Date(),
+            settings: { create: {} },
+          },
+        });
+      } catch (err) {
+        if (isUsernameTaken(err)) continue;
+        if (isEmailTaken(err))
+          throw new HttpError(409, "Email already in use", "CONFLICT");
+        throw err;
+      }
+    }
+    if (!user)
+      throw new HttpError(409, "Couldn't pick a username. Try again.", "CONFLICT");
+  }
   if (!isVerified(user)) await sendVerification(user);
   const session = await createSession(user.id);
   return { user: toPublicUser(user), ...session };
@@ -99,7 +188,7 @@ export async function confirmEmail(token: string): Promise<string | null> {
 export async function setPassword(userId: string, input: { current?: string; password: string }, token: string) {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   if (user.passwordHash && !(input.current && (await bcrypt.compare(input.current, user.passwordHash)))) {
-    throw Object.assign(new Error("Your current password isn't right."), { statusCode: 403 });
+    throw new HttpError(403, "Your current password isn't right.", "WRONG_PASSWORD");
   }
   await prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(input.password, 12) } });
   const tokenHash = hashToken(token);
@@ -112,9 +201,9 @@ export async function setPassword(userId: string, input: { current?: string; pas
 export async function loginEmail(input: { email: string; password: string }) {
   const email = input.email.trim().toLowerCase();
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !user.passwordHash) throw Object.assign(new Error("Invalid email or password"), { statusCode: 401 });
+  if (!user || !user.passwordHash) throw new HttpError(401, "Invalid email or password", "UNAUTHORIZED");
   const ok = await bcrypt.compare(input.password, user.passwordHash);
-  if (!ok) throw Object.assign(new Error("Invalid email or password"), { statusCode: 401 });
+  if (!ok) throw new HttpError(401, "Invalid email or password", "UNAUTHORIZED");
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   if (!isVerified(user)) await sendVerification(user);
   const session = await createSession(user.id);
@@ -130,19 +219,34 @@ export async function createSession(userId: string, meta?: { userAgent?: string;
 }
 
 const SESSION_CACHE_MS = 60_000;
+const SESSION_NEGATIVE_MS = 10_000;
 const MAX_CACHED_SESSIONS = 5000;
 const sessionCache = new Map<string, { user: PublicUser; sessionId: string; until: number }>();
+const invalidSessions = new Map<string, number>();
 
 export async function getUserBySessionToken(token: string) {
+  // Session tokens are 48 random bytes as base64url (64 chars). Anything else can't be a real token,
+  // so skip the database entirely instead of letting junk bearer values cause lookups.
+  if (token.length < 32 || token.length > 200 || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
   const tokenHash = hashToken(token);
   const hit = sessionCache.get(tokenHash);
   if (hit && hit.until > Date.now()) return { user: hit.user, sessionId: hit.sessionId };
   sessionCache.delete(tokenHash);
+  const badUntil = invalidSessions.get(tokenHash);
+  if (badUntil && badUntil > Date.now()) return null;
+  invalidSessions.delete(tokenHash);
 
   const session = await prisma.session.findUnique({ where: { tokenHash }, include: { user: true } });
-  if (!session) return null;
+  if (!session) {
+    // Made-up or signed-out tokens shouldn't cause a database lookup on every request.
+    if (invalidSessions.size >= MAX_CACHED_SESSIONS) invalidSessions.clear();
+    invalidSessions.set(tokenHash, Date.now() + SESSION_NEGATIVE_MS);
+    return null;
+  }
   if (session.expiresAt.getTime() < Date.now()) {
     await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+    if (invalidSessions.size >= MAX_CACHED_SESSIONS) invalidSessions.clear();
+    invalidSessions.set(tokenHash, Date.now() + SESSION_NEGATIVE_MS);
     return null;
   }
   // Bookkeeping, so nobody waits for it. Once per cache period is precise enough.
@@ -163,6 +267,8 @@ export async function logoutByToken(token: string) {
   sessionCache.delete(tokenHash);
   await prisma.session.deleteMany({ where: { tokenHash } });
   sessionCache.delete(tokenHash); // in case a request cached it again meanwhile
+  if (invalidSessions.size >= MAX_CACHED_SESSIONS) invalidSessions.clear();
+  invalidSessions.set(tokenHash, Date.now() + SESSION_NEGATIVE_MS);
 }
 
 export type OAuthProfile = {
@@ -173,19 +279,117 @@ export type OAuthProfile = {
   username?: string;
   profileImage?: string | null;
   accessToken?: string;
+  refreshToken?: string | null;
+  expiresAt?: Date | null;
+  scope?: string | null;
+  tokenType?: string | null;
 };
 
 export type OAuthResult =
   | { status: "signed_in"; token: string; verified: boolean }
   | { status: "link_required"; userId: string; email: string };
 
+function tokenData(profile: OAuthProfile) {
+  const refreshToken = profile.refreshToken ? encryptToken(profile.refreshToken) : undefined;
+  return {
+    // Tokens are encrypted at rest. Without an encryption key they aren't stored at all.
+    accessToken: encryptToken(profile.accessToken ?? null),
+    ...(refreshToken !== undefined ? { refreshToken } : {}),
+    ...(profile.expiresAt !== undefined ? { expiresAt: profile.expiresAt } : {}),
+    ...(profile.scope ? { scope: profile.scope } : {}),
+    ...(profile.tokenType ? { tokenType: profile.tokenType } : {}),
+  };
+}
+
 function accountData(profile: OAuthProfile, userId: string) {
   return {
     userId,
     provider: profile.provider,
     providerAccountId: profile.providerAccountId,
-    accessToken: profile.accessToken,
+    ...tokenData(profile),
   };
+}
+
+/** Decrypted provider tokens for an account, for server-side calls that need them. */
+export async function getAccountTokens(accountId: string) {
+  const account = await prisma.account.findUnique({
+    where: { id: accountId },
+    select: { id: true, provider: true, providerAccountId: true, accessToken: true, refreshToken: true, expiresAt: true, scope: true, tokenType: true },
+  });
+  if (!account) return null;
+  return {
+    ...account,
+    accessToken: decryptToken(account.accessToken),
+    refreshToken: decryptToken(account.refreshToken),
+  };
+}
+
+const REFRESH_SKEW_MS = 60_000;
+
+/**
+ * Refreshes an OAuth account's stored access token (Google/Discord) using its refresh token.
+ * Returns the decrypted access token and its expiry, or null when refresh isn't possible/configured.
+ */
+export async function refreshOAuthAccount(accountId: string): Promise<{ accessToken: string; expiresAt: Date | null } | null> {
+  const tokens = await getAccountTokens(accountId);
+  if (!tokens?.refreshToken) return null;
+  const isGoogle = tokens.provider === "google";
+  const isDiscord = tokens.provider === "discord";
+  if (!isGoogle && !isDiscord) return null;
+  const clientId = isGoogle ? env.google.clientId : env.discord.clientId;
+  const clientSecret = isGoogle ? env.google.clientSecret : env.discord.clientSecret;
+  if (!clientId || !clientSecret) return null;
+  const endpoint = isGoogle
+    ? "https://oauth2.googleapis.com/token"
+    : "https://discord.com/api/oauth2/token";
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refreshToken,
+        client_id: clientId,
+        client_secret: clientSecret,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || typeof json.access_token !== "string") return null;
+    const seconds = Number(json.expires_in);
+    const expiresAt = Number.isFinite(seconds) && seconds > 0 ? new Date(Date.now() + seconds * 1000) : null;
+    const update: Record<string, unknown> = {
+      accessToken: encryptToken(json.access_token),
+      ...(expiresAt ? { expiresAt } : {}),
+    };
+    if (typeof json.refresh_token === "string") update.refreshToken = encryptToken(json.refresh_token);
+    await prisma.account.update({ where: { id: accountId }, data: update });
+    return { accessToken: json.access_token, expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+/** Returns a usable decrypted access token, refreshing it shortly before expiry. */
+export async function getValidAccountToken(accountId: string): Promise<string | null> {
+  const account = await prisma.account.findUnique({
+    where: { id: accountId },
+    select: { accessToken: true, refreshToken: true, expiresAt: true },
+  });
+  if (!account) return null;
+  const token = decryptToken(account.accessToken);
+  const expired =
+    Boolean(account.expiresAt) &&
+    account.expiresAt!.getTime() <= Date.now();
+  const expiring =
+    Boolean(account.expiresAt) &&
+    account.expiresAt!.getTime() <= Date.now() + REFRESH_SKEW_MS;
+  if (token && !expiring) return token;
+  if (account.refreshToken) {
+    const refreshed = await refreshOAuthAccount(accountId);
+    if (refreshed) return refreshed.accessToken;
+  }
+  return token && !expired ? token : null;
 }
 
 /** Sign in with a Google or Discord profile. An email that belongs to a password account must be linked first. */
@@ -196,7 +400,7 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
     include: { user: true },
   });
   if (account) {
-    await prisma.account.update({ where: { id: account.id }, data: { accessToken: profile.accessToken } });
+    await prisma.account.update({ where: { id: account.id }, data: tokenData(profile) });
     await prisma.user.update({
       where: { id: account.userId },
       data: { lastLoginAt: new Date(), profileImage: profile.profileImage ?? account.user.profileImage },
@@ -208,7 +412,7 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
   const provider = profile.provider === "google" ? "Google" : "Discord";
   // Anyone can type in someone else's address, so an unverified one proves nothing.
   if (!profile.emailVerified) {
-    throw new Error(`Verify your email address with ${provider} first, then try again.`);
+    throw new HttpError(400, `Verify your email address with ${provider} first, then try again.`, "BAD_REQUEST");
   }
 
   let existing = await prisma.user.findUnique({ where: { email } });
@@ -222,23 +426,62 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
   const trusted = !emailOn() || isPopularEmail(email);
   if (existing && !trusted) {
     const other = existing.provider === "google" ? "Google" : "Discord";
-    throw new Error(`This email already has a Vira account. Sign in with ${other}, set a password in Account settings, then sign in with ${provider} to link it.`);
+    throw new HttpError(409, `This email already has a Vira account. Sign in with ${other}, set a password in Account settings, then sign in with ${provider} to link it.`, "CONFLICT");
   }
 
   // An account without a password was made with the other provider, for this same verified email.
-  const user = existing ?? await prisma.user.create({
-    data: {
-      email,
-      username: (profile.username?.trim() || email.split("@")[0] || "user").slice(0, 40),
-      profileImage: profile.profileImage ?? null,
-      provider: profile.provider,
-      providerId: profile.providerAccountId,
-      lastLoginAt: new Date(),
-      emailVerifiedAt: trusted ? new Date() : null,
-      settings: { create: {} },
+  let user = existing;
+  if (!user) {
+    for (let attempt = 0; attempt < 5 && !user; attempt++) {
+      const username = await availableUsername(
+        profile.username,
+        email.split("@")[0] || "user",
+      );
+      try {
+        user = await prisma.user.create({
+          data: {
+            email,
+            username,
+            usernameKey: normalizeUsernameKey(username),
+            profileImage: profile.profileImage ?? null,
+            provider: profile.provider,
+            providerId: profile.providerAccountId,
+            lastLoginAt: new Date(),
+            emailVerifiedAt: trusted ? new Date() : null,
+            settings: { create: {} },
+          },
+        });
+      } catch (err) {
+        if (isUsernameTaken(err)) continue;
+        if (isEmailTaken(err)) {
+          const raced = await prisma.user.findUnique({ where: { email } });
+          if (raced && !raced.passwordHash) {
+            user = raced;
+            break;
+          }
+          throw new HttpError(
+            409,
+            "This email already has a Vira account. Sign in with the other provider first.",
+            "CONFLICT",
+          );
+        }
+        throw err;
+      }
+    }
+    if (!user)
+      throw new HttpError(409, "Couldn't create the account. Try again.", "CONFLICT");
+  }
+  // A concurrent callback may have linked the same provider account already.
+  await prisma.account.upsert({
+    where: {
+      provider_providerAccountId: {
+        provider: profile.provider,
+        providerAccountId: profile.providerAccountId,
+      },
     },
+    update: tokenData(profile),
+    create: accountData(profile, user.id),
   });
-  await prisma.account.create({ data: accountData(profile, user.id) });
   if (!isVerified(user)) await sendVerification(user);
   return { status: "signed_in", token: (await createSession(user.id)).token, verified: isVerified(user) };
 }
@@ -247,7 +490,13 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
 export async function linkOAuthAccount(profile: OAuthProfile, userId: string, password: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) return null;
-  await prisma.account.create({ data: accountData(profile, user.id) });
+  try {
+    await prisma.account.create({ data: accountData(profile, user.id) });
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === "P2002")
+      throw new HttpError(409, "This sign-in is already linked to a Vira account.", "CONFLICT");
+    throw err;
+  }
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: { lastLoginAt: new Date(), profileImage: user.profileImage ?? profile.profileImage ?? null },

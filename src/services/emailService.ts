@@ -9,7 +9,20 @@ export const emailOn = () => Boolean(env.email.resendKey);
 type Person = { id: string; email: string; passwordHash: string | null };
 
 const LINK_HOURS = 24;
-const key = () => crypto.createHash("sha256").update(`vira email link ${env.apiSecret || env.email.resendKey}`).digest();
+// Without a configured secret, links only work until the next restart instead of being forgeable.
+const ephemeralSecret = crypto.randomBytes(32).toString("hex");
+let warnedNoSecret = false;
+const key = () => {
+  const secret = env.emailTokenSecret || env.apiSecret || env.email.resendKey;
+  if (!secret && !warnedNoSecret) {
+    warnedNoSecret = true;
+    logger.warn("Email links use a temporary secret; set EMAIL_TOKEN_SECRET or API_SECRET");
+  }
+  return crypto
+    .createHash("sha256")
+    .update(`vira email link ${secret || ephemeralSecret}`)
+    .digest();
+};
 // The password is part of it: if someone else signs up again with this address, the first link stops working.
 const sign = (p: Person, expires: string) =>
   crypto.createHmac("sha256", key()).update(JSON.stringify([p.id, p.email, p.passwordHash, expires])).digest("base64url");

@@ -1,9 +1,8 @@
 {
-  "name": "vira-music-api",
-  "version": "1.0.0",
+  "name": "vira-api",
   "private": true,
   "type": "module",
-  "description": "Standalone production music API for Vira (Jamendo + MusicBrainz + Lavalink)",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=20"
   },
@@ -11,11 +10,12 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "start:prod": "npm run build && node dist/index.js",
+    "start:prod": "pnpm run build && node dist/index.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:studio": "prisma studio",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },

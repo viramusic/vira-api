@@ -2,17 +2,21 @@ import { cached } from "../cache/cache.js";
 import { getProvidersByIds, providers } from "../providers/index.js";
 import { lavalink } from "../lavalink/client.js";
 import { mapLavalinkTrack } from "../providers/lavalink.js";
+import { cleanArtistName, songTitleKey } from "./artistName.js";
 import type { NormalizedTrack, NormalizedArtistDetails, NormalizedAlbumDetails } from "../providers/types.js";
 
 function norm(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Providers name the same act differently ("Drake", "Drake - Topic", "DrakeVEVO"); make one result of them. */
 function dedupeTracks(tracks: NormalizedTrack[]): NormalizedTrack[] {
   const seenIsrc = new Set<string>();
   const seenKey = new Set<string>();
   const out: NormalizedTrack[] = [];
-  for (const t of tracks) {
+  for (const raw of tracks) {
+    const artist = cleanArtistName(raw.artist?.name, raw.title) || raw.artist?.name || "Unknown Artist";
+    const t: NormalizedTrack = raw.artist?.name === artist ? raw : { ...raw, artist: { ...raw.artist, name: artist } };
     if (t.isrc) {
       const isrc = t.isrc.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
       if (isrc) {
@@ -20,7 +24,7 @@ function dedupeTracks(tracks: NormalizedTrack[]): NormalizedTrack[] {
         seenIsrc.add(isrc);
       }
     }
-    const key = `${norm(t.artist.name)}::${norm(t.title)}::${norm(t.album.title || "")}`;
+    const key = `${norm(artist)}::${norm(songTitleKey(t.title, artist))}`;
     if (seenKey.has(key)) continue;
     seenKey.add(key);
     out.push(t);
@@ -48,7 +52,7 @@ const SEARCH_CACHE = { ttl: 30 * MINUTE, stale: 12 * HOUR, keep: hasItems };
 export async function searchTracks(query: string, limit = 20, offset = 0, providerIds?: string[] | null) {
   const selected = getProvidersByIds(providerIds);
   const providerKey = selected.map((p) => p.id).sort().join(",");
-  return cached(`search:v2:tracks:${providerKey}:${norm(query)}:${limit}:${offset}`, SEARCH_CACHE, async () => {
+  return cached(`search:v3:tracks:${providerKey}:${norm(query)}:${limit}:${offset}`, SEARCH_CACHE, async () => {
     const results = await Promise.all(selected.map((p) =>
       withTimeout(p.searchTracks(query, limit, offset).catch(() => [] as NormalizedTrack[]), 8000, [] as NormalizedTrack[])
     ));
@@ -58,13 +62,17 @@ export async function searchTracks(query: string, limit = 20, offset = 0, provid
 }
 
 export async function searchArtists(query: string, limit = 20, offset = 0) {
-  return cached(`search:v2:artists:${norm(query)}:${limit}:${offset}`, SEARCH_CACHE, async () => {
+  return cached(`search:v3:artists:${norm(query)}:${limit}:${offset}`, SEARCH_CACHE, async () => {
     const results = await Promise.all(providers.map((p) =>
       withTimeout((p.searchArtists?.(query, limit, offset) ?? Promise.resolve([])).catch(() => [] as NormalizedArtistDetails[]), 8000, [] as NormalizedArtistDetails[])
     ));
     const seen = new Set<string>();
-    return results.flat().filter((a) => {
-      const k = `${a.provider}:${norm(a.name)}`;
+    return results.flat().map((a) => {
+      const name = cleanArtistName(a.name) || a.name;
+      return name === a.name ? a : { ...a, name };
+    }).filter((a) => {
+      // The same act as each provider writes it; one entry, from the first provider that has it.
+      const k = norm(a.name);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
@@ -73,13 +81,17 @@ export async function searchArtists(query: string, limit = 20, offset = 0) {
 }
 
 export async function searchAlbums(query: string, limit = 20, offset = 0) {
-  return cached(`search:v2:albums:${norm(query)}:${limit}:${offset}`, SEARCH_CACHE, async () => {
+  return cached(`search:v3:albums:${norm(query)}:${limit}:${offset}`, SEARCH_CACHE, async () => {
     const results = await Promise.all(providers.map((p) =>
       withTimeout((p.searchAlbums?.(query, limit, offset) ?? Promise.resolve([])).catch(() => [] as NormalizedAlbumDetails[]), 8000, [] as NormalizedAlbumDetails[])
     ));
+    const clean = (name: string | undefined) => cleanArtistName(name) || name || "";
     const seen = new Set<string>();
-    return results.flat().filter((a) => {
-      const k = `${a.provider}:${norm(a.title || "")}:${norm(a.artist?.name || "")}`;
+    return results.flat().map((a) => {
+      const name = clean(a.artist?.name);
+      return name === a.artist?.name ? a : { ...a, artist: { ...a.artist, name } };
+    }).filter((a) => {
+      const k = `${norm(clean(a.artist?.name))}::${norm(a.title || "")}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
