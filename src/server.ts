@@ -29,6 +29,7 @@ import { requireUser, optionalUser, type AuthedRequest } from "./middleware/auth
 import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.js";
 import { monochromeProvider } from "./providers/monochrome.js";
 import { openStream, registerListenRoutes } from "./routes/listen.js";
+import { registerAccountRoutes } from "./routes/account.js";
 import { getMixes, getMixSeeds, mixesSchema, saveMixes } from "./services/myMixesService.js";
 import { getLastPlayback, getNowPlaying, reportNowPlaying, saveLastPlayback, watchNowPlaying } from "./services/nowPlayingService.js";
 import { z } from "zod";
@@ -46,7 +47,11 @@ export async function buildServer() {
     trustProxy: ["loopback", "uniquelocal"],
   });
 
-  await app.register(cors, { origin: env.corsOrigin === "*" ? true : env.corsOrigin.split(",").map(s => s.trim()) });
+  await app.register(cors, {
+    origin: env.corsOrigin === "*" ? true : env.corsOrigin.split(",").map(s => s.trim()),
+    // Browsers ask before each kind of request. Let them remember the answer for a day (Chrome keeps it two hours at most).
+    maxAge: 86_400,
+  });
   const rateKeys = new WeakMap<FastifyRequest, Promise<string>>();
   const rateKey = (req: FastifyRequest) => {
     let key = rateKeys.get(req);
@@ -87,6 +92,7 @@ export async function buildServer() {
       path.startsWith("/docs") ||
       path.startsWith("/api/v1/auth") ||
       path === "/api/import/apple-music" ||
+      path.startsWith("/email/") ||
       path.startsWith("/hooks/") // checked by its own signature
     ) return;
     if (!env.apiKeyRequired) return;
@@ -115,15 +121,21 @@ export async function buildServer() {
   };
 
   // Auth
-  app.post("/api/v1/auth/register", async (req, reply) => {
+  registerAccountRoutes(app);
+  // Apps that can wait for the email say so with `verify`. Older ones show this as the reason they can't sign in yet.
+  const mustVerify = (email: string) => `Confirm your email first. Open the link we sent to ${email}, then sign in.`;
+
+  app.post("/api/v1/auth/register", { config: { rateLimit: { max: 20, timeWindow: "1 hour" } } }, async (req, reply) => {
     const body = z.object({
       email: z.string().email(),
       password: z.string().min(8).max(200),
       username: z.string().min(1).max(40).optional(),
+      verify: z.boolean().optional(),
     }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: body.error.message } });
     try {
       const result = await registerEmail(body.data);
+      if (!result.user.emailVerified && !body.data.verify) return reply.code(403).send({ error: { code: "EMAIL_NOT_VERIFIED", message: mustVerify(result.user.email) } });
       return reply.code(201).send(result);
     } catch (err: any) {
       return reply.code(err?.statusCode || 500).send({ error: { code: "AUTH_ERROR", message: err?.message || "Registration failed" } });
@@ -131,10 +143,12 @@ export async function buildServer() {
   });
 
   app.post("/api/v1/auth/login", async (req, reply) => {
-    const body = z.object({ email: z.string().email(), password: z.string().min(1).max(200) }).safeParse(req.body);
+    const body = z.object({ email: z.string().email(), password: z.string().min(1).max(200), verify: z.boolean().optional() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: body.error.message } });
     try {
-      return await loginEmail(body.data);
+      const result = await loginEmail(body.data);
+      if (!result.user.emailVerified && !body.data.verify) return reply.code(403).send({ error: { code: "EMAIL_NOT_VERIFIED", message: mustVerify(result.user.email) } });
+      return result;
     } catch (err: any) {
       return reply.code(err?.statusCode || 500).send({ error: { code: "AUTH_ERROR", message: err?.message || "Login failed" } });
     }
@@ -158,7 +172,7 @@ export async function buildServer() {
 
 
   // OAuth (Google / Discord)
-  const oauthStates = new Map<string, { provider: string; redirectTo: string; createdAt: number }>();
+  const oauthStates = new Map<string, { provider: string; redirectTo: string; verify: boolean; createdAt: number }>();
   const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
   function cleanOauthStates() {
     const now = Date.now();
@@ -190,7 +204,7 @@ export async function buildServer() {
     const redirectTo = safeRedirect((req.query as any)?.redirect);
     cleanOauthStates();
     const state = crypto.randomBytes(24).toString("hex");
-    oauthStates.set(state, { provider, redirectTo, createdAt: Date.now() });
+    oauthStates.set(state, { provider, redirectTo, verify: (req.query as any)?.verify === "1", createdAt: Date.now() });
 
     if (provider === "google") {
       if (!env.google.clientId || !env.google.clientSecret) return reply.code(400).send({ error: { code: "NOT_CONFIGURED", message: "Google OAuth is not configured on the server (GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET)." } });
@@ -305,6 +319,10 @@ export async function buildServer() {
     try {
       const profile = await fetchOAuthProfile(provider, String(code));
       const result = await signInOAuth(profile);
+      if (result.status === "signed_in" && !result.verified && !st.verify) {
+        await logoutByToken(result.token);
+        return fail(mustVerify(profile.email));
+      }
       const now = Date.now();
       let outcome: OAuthOutcome;
       if (result.status === "link_required") {
@@ -607,6 +625,8 @@ export async function buildServer() {
       trackId: typeof q?.trackId === "string" ? q.trackId : undefined,
       quality,
       cleanOnly: q?.clean === "1",
+      // The desktop apps can. Websites can't, and say where they are.
+      playsVideos: !req.headers.origin || /^(tauri|https?):\/\/(tauri\.)?localhost(:\d+)?$/.test(req.headers.origin),
     }, q?.fresh === "1");
     if (result.url && /\.googlevideo\.com\//.test(result.url) && !servedLocally(req)) {
       const id = [q?.sourceUrl, result.lavalink?.info?.uri].map((u) => (u ? extractVideoId(String(u)) : null)).find((v) => v && VIDEO_ID.test(v));

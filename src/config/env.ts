@@ -45,6 +45,10 @@ const schema = z.object({
   DISCORD_CLIENT_SECRET: z.string().optional().default(""),
   DISCORD_REDIRECT_URI: z.string().optional().default(""),
 
+  RESEND_API_KEY: z.string().optional().default(""),
+  EMAIL_FROM: z.string().optional().default("Vira <hello@vira.wtf>"),
+  API_PUBLIC_URL: z.string().optional().default(""),
+
   APP_WEB_URL: z.string().optional().default("https://open.vira.wtf"),
 });
 
@@ -100,6 +104,9 @@ export const env = {
     clientSecret: e.DISCORD_CLIENT_SECRET,
     redirectUri: e.DISCORD_REDIRECT_URI,
   },
+  email: { resendKey: e.RESEND_API_KEY.trim(), from: e.EMAIL_FROM },
+  /** Where people reach this API, for links in emails. */
+  publicUrl: (e.API_PUBLIC_URL || "https://api.vira.wtf").replace(/\/+$/, ""),
   appWebUrl: e.APP_WEB_URL,
 };
 
@@ -109,6 +116,7 @@ export function publicConfig() {
     jamendoClientSecretConfigured: Boolean(env.jamendo.clientSecret) && !env.jamendo.clientSecret.includes("LOAD_FROM_"),
     jamendoRedirectUriConfigured: Boolean(env.jamendo.redirectUri) && !env.jamendo.redirectUri.includes("YOUR_REGISTERED"),
     lavalinkConfigured: Boolean(env.lavalink.host && env.lavalink.password && !env.lavalink.password.includes("YOUR_")),
+    emailConfigured: Boolean(env.email.resendKey),
     monochromeConfigured: Boolean(env.monochrome.apiKey && env.monochrome.apiKey.startsWith("mk.")),
   };
 }

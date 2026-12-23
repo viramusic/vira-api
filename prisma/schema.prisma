@@ -169,6 +169,7 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   lastLoginAt  DateTime?
+  emailVerifiedAt DateTime? // null: still has to confirm the address
 
   accounts       Account[]
   sessions       Session[]

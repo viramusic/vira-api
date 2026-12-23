@@ -5,7 +5,8 @@ import { logger } from "../config/logger.js";
 import { cached } from "../cache/cache.js";
 import { extractVideoId } from "../providers/youtubeStream.js";
 import { monochromeProvider, resolveAlternateVersion } from "../providers/monochrome.js";
-import { cleanedQueries, pickVersion } from "./songMatch.js";
+import { cleanedQueries, pickVersion, titleAsked } from "./songMatch.js";
+import { explicitRecording } from "./versionFixes.js";
 import type { NormalizedTrack, PlaybackType } from "../providers/types.js";
 
 export interface PlaybackResolution {
@@ -33,7 +34,7 @@ export async function getTrackById(id: string): Promise<NormalizedTrack | null> 
 }
 
 type AudioQuality = "auto" | "high" | "lossless";
-type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string; quality?: AudioQuality; /** Keep clean releases instead of swapping in the explicit one. */ cleanOnly?: boolean };
+type ResolveInput = { trackId?: string; query?: string; sourceUrl?: string; provider?: string; quality?: AudioQuality; /** Keep clean releases instead of swapping in the explicit one. */ cleanOnly?: boolean; /** The app can play a video itself when this server gets no link for it. */ playsVideos?: boolean };
 
 /** Stream links say when they stop working. Keep them until ten minutes before that. */
 function linkLifetime(result: PlaybackResolution): number {
@@ -46,7 +47,7 @@ function linkLifetime(result: PlaybackResolution): number {
 export async function resolvePlayback(input: ResolveInput, fresh = false): Promise<PlaybackResolution> {
   const isYouTube = Boolean(input.sourceUrl && /youtube\.com|youtu\.be/i.test(input.sourceUrl));
   const videoId = isYouTube ? extractVideoId(input.sourceUrl!) : null;
-  const key = videoId ? `yt:${videoId}` : JSON.stringify([input.sourceUrl, input.trackId, input.query, input.provider, input.cleanOnly ? "clean" : ""]);
+  const key = videoId ? `yt:${videoId}` : JSON.stringify([input.sourceUrl, input.trackId, input.query, input.provider, input.cleanOnly ? "clean" : "", input.playsVideos ? "" : "links"]);
   // Links only work from the server that asked for them, so they stay out of the shared cache.
   return cached(`resolve:${key}`, { ttl: linkLifetime, local: true, refresh: fresh }, () => resolveUncached(input));
 }
@@ -113,6 +114,8 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
     if (rawId) {
       // Look up the song so a clean copy can be swapped for the explicit release, and a copy with no stream for one that has.
       const info = await monochromeProvider.getTrack!(rawId).catch(() => null);
+      const fixed = info && !input.cleanOnly ? await explicitRecording(info, quality, Boolean(input.playsVideos)) : null;
+      if (fixed) return { track: info!, playable: true, playbackType: "full", ...fixed };
       let mc: any = null;
       if (info && !info.explicit && !input.cleanOnly) {
         const alt = await resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: true }, quality).catch(() => null);
@@ -172,7 +175,8 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
         }
       }
     }
-    track ??= results[0] ?? null;
+    // Monochrome always finds something. A song with another name is the wrong song, so look elsewhere instead.
+    track ??= (provider[0] === "monochrome" ? results.find((t) => titleAsked(input.query!, t)) : results[0]) ?? null;
     if (track?.provider === "monochrome" && track.explicit === false && !input.cleanOnly) {
       // Only a clean copy so far: look further down the results for the explicit one.
       const q = `${track.artist.name} ${track.title}`;
@@ -194,6 +198,11 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
 
   if (!track) {
     return { track: { title: input.query || input.trackId || "Unknown" }, playable: false, playbackType: "none", source: "unknown", reason: "Track not found" };
+  }
+
+  if (track.provider === "monochrome" && !input.cleanOnly) {
+    const fixed = await explicitRecording(track, quality, Boolean(input.playsVideos));
+    if (fixed) return { track, playable: true, playbackType: "full", ...fixed };
   }
 
   // Monochrome playback (direct stream URL, supports quality/lossless when available)

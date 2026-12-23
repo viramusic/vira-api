@@ -126,6 +126,19 @@ export async function resolveAlternateVersion(
   return null;
 }
 
+/** Search results as Monochrome gives them, with the clean copies still in. */
+export async function searchAllVersions(query: string, limit = 25): Promise<NormalizedTrack[]> {
+  if (!configured()) return [];
+  const res = await mcFetch(`/catalog/search/tracks?q=${encodeURIComponent(query)}&limit=${Math.min(limit, 50)}`);
+  if (!res.ok) {
+    logger.warn({ stage: "monochrome.search.error", status: res.status }, "Monochrome search failed");
+    return [];
+  }
+  const json = await res.json() as any;
+  const items = Array.isArray(json?.tracks) ? json.tracks : [];
+  return items.map(mapTrack).filter(Boolean) as NormalizedTrack[];
+}
+
 function normalizeQuality(q?: string): "lossless" | "high" | "low" {
   if (q === "lossless") return "lossless";
   if (q === "high") return "high";
@@ -137,16 +150,7 @@ export const monochromeProvider: MusicProvider & { resolveByTrackId: (id: string
   name: "Monochrome",
 
   async searchTracks(query, limit = 20, offset = 0) {
-    if (!configured()) return [];
-    const res = await mcFetch(`/catalog/search/tracks?q=${encodeURIComponent(query)}&limit=${Math.min(limit, 50)}`);
-    if (!res.ok) {
-      logger.warn({ stage: "monochrome.search.error", status: res.status }, "Monochrome search failed");
-      return [];
-    }
-    const json = await res.json() as any;
-    const items = Array.isArray(json?.tracks) ? json.tracks : [];
-    const mapped = items.map(mapTrack).filter(Boolean) as NormalizedTrack[];
-    return rankVersions(mapped).slice(offset, offset + limit);
+    return rankVersions(await searchAllVersions(query, limit)).slice(offset, offset + limit);
   },
 
   async getTrack(id) {

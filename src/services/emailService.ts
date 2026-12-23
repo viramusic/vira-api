@@ -1,0 +1,76 @@
+import crypto from "node:crypto";
+import { env } from "../config/env.js";
+import { logger } from "../config/logger.js";
+import { passwordEmail, verifyEmail, type Mail } from "../emails/templates.js";
+
+/** Emails go out through Resend. Until its key is set, new accounts don't have to confirm their address. */
+export const emailOn = () => Boolean(env.email.resendKey);
+
+type Person = { id: string; email: string; passwordHash: string | null };
+
+const LINK_HOURS = 24;
+const key = () => crypto.createHash("sha256").update(`vira email link ${env.apiSecret || env.email.resendKey}`).digest();
+// The password is part of it: if someone else signs up again with this address, the first link stops working.
+const sign = (p: Person, expires: string) =>
+  crypto.createHmac("sha256", key()).update(JSON.stringify([p.id, p.email, p.passwordHash, expires])).digest("base64url");
+
+export function verifyToken(p: Person): string {
+  const expires = String(Math.floor(Date.now() / 1000) + LINK_HOURS * 3600);
+  return `${p.id}.${expires}.${sign(p, expires)}`;
+}
+
+/** The account a link is for, not checked yet. */
+export const tokenUserId = (token: string) => /^([a-z0-9]{10,40})\.\d{10}\.[\w-]{43}$/.exec(token)?.[1] ?? null;
+
+export function tokenMatches(token: string, p: Person): boolean {
+  const [, expires = "", signature = ""] = token.split(".");
+  if (Number(expires) * 1000 < Date.now()) return false;
+  const given = Buffer.from(signature);
+  const right = Buffer.from(sign(p, expires));
+  return given.length === right.length && crypto.timingSafeEqual(given, right);
+}
+
+async function send(to: string, mail: Mail): Promise<boolean> {
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.email.resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: env.email.from, to: [to], ...mail }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) return true;
+    const problem = (await res.json().catch(() => null)) as { name?: string; message?: string } | null;
+    logger.warn({ stage: "email.failed", status: res.status, problem: problem?.name }, "Resend didn't accept an email");
+  } catch (err) {
+    logger.warn({ stage: "email.failed", err: err instanceof Error ? err.message : String(err) }, "Couldn't reach Resend");
+  }
+  return false;
+}
+
+export const RESEND_WAIT_S = 60;
+const MAX_PER_DAY = 6;
+const DAY_MS = 86_400_000;
+/** When each address was last written to, so nobody can use Vira to flood someone's inbox. */
+const sent = new Map<string, number[]>();
+
+export type SendResult = { sent: true } | { sent: false; reason: "wait" | "limit" | "failed"; wait?: number };
+
+export async function sendVerification(p: Person): Promise<SendResult> {
+  const now = Date.now();
+  const address = p.email.toLowerCase();
+  const times = (sent.get(address) ?? []).filter((t) => now - t < DAY_MS);
+  const wait = times.length ? Math.ceil((times.at(-1)! + RESEND_WAIT_S * 1000 - now) / 1000) : 0;
+  if (wait > 0) return { sent: false, reason: "wait", wait };
+  if (times.length >= MAX_PER_DAY) return { sent: false, reason: "limit" };
+  if (sent.size > 10_000) for (const [a, t] of sent) if (now - t.at(-1)! > DAY_MS) sent.delete(a);
+  sent.set(address, [...times, now]); // counted first, so two requests at once send one email
+  const link = `${env.publicUrl}/api/v1/auth/verify?token=${encodeURIComponent(verifyToken(p))}`;
+  if (await send(p.email, verifyEmail({ link, email: p.email, hours: LINK_HOURS }))) return { sent: true };
+  sent.set(address, times); // it never went out, so they can try again at once
+  return { sent: false, reason: "failed" };
+}
+
+/** Tells the owner their password changed, in case it wasn't them. */
+export async function sendPasswordNotice(email: string, added: boolean): Promise<void> {
+  if (emailOn()) await send(email, passwordEmail({ email, added }));
+}

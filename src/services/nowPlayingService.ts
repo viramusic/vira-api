@@ -12,7 +12,7 @@ export type NowPlaying = {
   updatedAt: number;
 };
 
-const STALE_MS = 35_000; // devices report every 10 seconds while playing
+const STALE_MS = 75_000; // devices report every 30 seconds while playing (10 in apps before 0.4.13)
 const byUser = new Map<string, NowPlaying>();
 
 /** Devices listening live for changes, so one that's been taken over can pause straight away. */
@@ -30,8 +30,10 @@ export function watchNowPlaying(userId: string, fn: (np: NowPlaying | null) => v
 
 function announce(userId: string, before: NowPlaying | null) {
   const now = getNowPlaying(userId);
-  // Only a change of device or of playing/paused is news; position updates every 10 seconds aren't.
-  if (before?.deviceId === now?.deviceId && before?.isPlaying === now?.isPlaying) return;
+  // A change of device, song or playing/paused is news, and so is skipping within the song. Regular check-ins aren't.
+  const expected = before ? before.position + (before.isPlaying ? (Date.now() - before.updatedAt) / 1000 : 0) : 0;
+  const skipped = Boolean(before && now && Math.abs(now.position - expected) > 5);
+  if (before?.deviceId === now?.deviceId && before?.isPlaying === now?.isPlaying && before?.track.id === now?.track.id && !skipped) return;
   for (const fn of listeners.get(userId) ?? []) {
     try { fn(now); } catch { /* a closed stream */ }
   }

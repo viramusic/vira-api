@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "../db/prisma.js";
+import { canGetEmail, isPopularEmail } from "./emailAddress.js";
+import { emailOn, sendPasswordNotice, sendVerification, tokenMatches, tokenUserId } from "./emailService.js";
 
 const SESSION_DAYS = 30;
 
@@ -12,7 +14,13 @@ export type PublicUser = {
   provider: string;
   createdAt: Date;
   lastLoginAt: Date | null;
+  /** False until they open the link in the email. Such an account can't be used yet. */
+  emailVerified: boolean;
+  /** False for people who only ever signed in with Google or Discord. */
+  hasPassword: boolean;
 };
+
+const isVerified = (u: { emailVerifiedAt: Date | null }) => Boolean(u.emailVerifiedAt) || !emailOn();
 
 function toPublicUser(u: any): PublicUser {
   return {
@@ -23,6 +31,8 @@ function toPublicUser(u: any): PublicUser {
     provider: u.provider,
     createdAt: u.createdAt,
     lastLoginAt: u.lastLoginAt ?? null,
+    emailVerified: isVerified(u),
+    hasPassword: Boolean(u.passwordHash),
   };
 }
 
@@ -37,7 +47,10 @@ function makeToken() {
 export async function registerEmail(input: { email: string; password: string; username?: string }) {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) throw Object.assign(new Error("Email already in use"), { statusCode: 409 });
+  if (existing && isVerified(existing)) throw Object.assign(new Error("Email already in use"), { statusCode: 409 });
+  if (!(await canGetEmail(email))) throw Object.assign(new Error("That address can't get email. Check it for typos."), { statusCode: 400 });
+  // Nobody proved the earlier sign-up was theirs, so it doesn't keep the address.
+  if (existing) await removeUnverified(existing.id);
   const passwordHash = await bcrypt.hash(input.password, 12);
   const username = (input.username?.trim() || email.split("@")[0] || "user").slice(0, 40);
   const user = await prisma.user.create({
@@ -47,11 +60,53 @@ export async function registerEmail(input: { email: string; password: string; us
       passwordHash,
       provider: "email",
       lastLoginAt: new Date(),
+      emailVerifiedAt: emailOn() ? null : new Date(),
       settings: { create: {} },
     },
   });
+  if (!isVerified(user)) await sendVerification(user);
   const session = await createSession(user.id);
   return { user: toPublicUser(user), ...session };
+}
+
+async function removeUnverified(userId: string) {
+  await prisma.user.deleteMany({ where: { id: userId, emailVerifiedAt: null } });
+  for (const [hash, hit] of sessionCache) if (hit.user.id === userId) sessionCache.delete(hash);
+}
+
+/** Sends the confirmation link again. */
+export async function resendVerification(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  return user && !isVerified(user) ? sendVerification(user) : null;
+}
+
+/** Checks a link from an email, without using it. Returns the address, or null if it doesn't work any more. */
+export async function checkVerifyLink(token: string): Promise<{ id: string; email: string } | null> {
+  const id = tokenUserId(token);
+  const user = id && (await prisma.user.findUnique({ where: { id } }));
+  return user && tokenMatches(token, user) ? { id: user.id, email: user.email } : null;
+}
+
+export async function confirmEmail(token: string): Promise<string | null> {
+  const found = await checkVerifyLink(token);
+  if (!found) return null;
+  await prisma.user.updateMany({ where: { id: found.id, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
+  updateCachedUser(found.id, { emailVerified: true });
+  return found.email;
+}
+
+/** Adds a password, or changes it. The other devices are signed out. */
+export async function setPassword(userId: string, input: { current?: string; password: string }, token: string) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (user.passwordHash && !(input.current && (await bcrypt.compare(input.current, user.passwordHash)))) {
+    throw Object.assign(new Error("Your current password isn't right."), { statusCode: 403 });
+  }
+  await prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(input.password, 12) } });
+  const tokenHash = hashToken(token);
+  await prisma.session.deleteMany({ where: { userId, tokenHash: { not: tokenHash } } });
+  for (const [hash, hit] of sessionCache) if (hit.user.id === userId && hash !== tokenHash) sessionCache.delete(hash);
+  updateCachedUser(userId, { hasPassword: true });
+  void sendPasswordNotice(user.email, !user.passwordHash);
 }
 
 export async function loginEmail(input: { email: string; password: string }) {
@@ -61,6 +116,7 @@ export async function loginEmail(input: { email: string; password: string }) {
   const ok = await bcrypt.compare(input.password, user.passwordHash);
   if (!ok) throw Object.assign(new Error("Invalid email or password"), { statusCode: 401 });
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  if (!isVerified(user)) await sendVerification(user);
   const session = await createSession(user.id);
   return { user: toPublicUser({ ...user, lastLoginAt: new Date() }), ...session };
 }
@@ -120,7 +176,7 @@ export type OAuthProfile = {
 };
 
 export type OAuthResult =
-  | { status: "signed_in"; token: string }
+  | { status: "signed_in"; token: string; verified: boolean }
   | { status: "link_required"; userId: string; email: string };
 
 function accountData(profile: OAuthProfile, userId: string) {
@@ -145,17 +201,29 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
       where: { id: account.userId },
       data: { lastLoginAt: new Date(), profileImage: profile.profileImage ?? account.user.profileImage },
     });
-    return { status: "signed_in", token: (await createSession(account.userId)).token };
+    if (!isVerified(account.user)) await sendVerification(account.user);
+    return { status: "signed_in", token: (await createSession(account.userId)).token, verified: isVerified(account.user) };
   }
 
+  const provider = profile.provider === "google" ? "Google" : "Discord";
   // Anyone can type in someone else's address, so an unverified one proves nothing.
   if (!profile.emailVerified) {
-    const name = profile.provider === "google" ? "Google" : "Discord";
-    throw new Error(`Verify your email address with ${name} first, then try again.`);
+    throw new Error(`Verify your email address with ${provider} first, then try again.`);
   }
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  let existing = await prisma.user.findUnique({ where: { email } });
+  if (existing && !isVerified(existing)) {
+    await removeUnverified(existing.id); // an earlier sign-up that nobody confirmed
+    existing = null;
+  }
   if (existing?.passwordHash) return { status: "link_required", userId: existing.id, email };
+
+  // For other addresses we check for ourselves.
+  const trusted = !emailOn() || isPopularEmail(email);
+  if (existing && !trusted) {
+    const other = existing.provider === "google" ? "Google" : "Discord";
+    throw new Error(`This email already has a Vira account. Sign in with ${other}, set a password in Account settings, then sign in with ${provider} to link it.`);
+  }
 
   // An account without a password was made with the other provider, for this same verified email.
   const user = existing ?? await prisma.user.create({
@@ -166,11 +234,13 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
       provider: profile.provider,
       providerId: profile.providerAccountId,
       lastLoginAt: new Date(),
+      emailVerifiedAt: trusted ? new Date() : null,
       settings: { create: {} },
     },
   });
   await prisma.account.create({ data: accountData(profile, user.id) });
-  return { status: "signed_in", token: (await createSession(user.id)).token };
+  if (!isVerified(user)) await sendVerification(user);
+  return { status: "signed_in", token: (await createSession(user.id)).token, verified: isVerified(user) };
 }
 
 /** Connect the profile to an existing account. Returns null if the password is wrong. */

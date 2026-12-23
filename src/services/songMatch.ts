@@ -46,6 +46,12 @@ export function cleanedQueries(query: string): string[] {
   return out.slice(0, 3);
 }
 
+/** Whether a search result's title is in the name asked for, leaving out extras such as "(Remastered)". */
+export function titleAsked(query: string, track: NormalizedTrack): boolean {
+  const title = words(track.title.replace(/[([][^)\]]*[)\]]/g, " ").replace(/\s[-–—]\s.*$/, "")).trim() || words(track.title).trim();
+  return Boolean(title) && words(query).includes(` ${title} `);
+}
+
 /**
  * The search result that really is the song asked for: its title and artist both appear in the query.
  * The fullest title wins, so a remix is only picked when a remix was asked for, then the explicit release.
