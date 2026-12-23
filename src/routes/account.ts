@@ -16,6 +16,7 @@ import {
     setPassword,
 } from "../services/authService.js";
 import { inboxFor } from "../services/emailAddress.js";
+import { registerPasswordResetRoutes } from "./passwordReset.js";
 
 const esc = (v: string) =>
     v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -58,6 +59,7 @@ const expired = (reply: FastifyReply) =>
 export function registerAccountRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
+    registerPasswordResetRoutes(app);
     // The confirm button on our own page is a plain form with nothing in it.
     app.addContentTypeParser(
         "application/x-www-form-urlencoded",
