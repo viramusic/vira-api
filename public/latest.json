@@ -1,7 +1,7 @@
 {
-  "version": "0.4.17",
-  "notes": "New sign-in, password reset, a new Classic layout, dark lyrics, and layouts you can build from scratch",
-  "date": "2026-12-23T23:02:26.157Z",
-  "file": "Vira_0.4.17_x64-setup.exe",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTGZjb3EyV2dHeFFLSWRRZzF4dXRrb1VyRlBCbmNPSXd1bG85ckRKL1V0ZURaODB4elJZSE5oNTNvdFlPMWpuUGVlOGRIdmx6TmZPajk4K1ZBM04zWXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDY2OTQ2CWZpbGU6VmlyYV8wLjQuMTdfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNC4xNwp5TlAwbG9LV0FLdTYrblhBR1BOaU9LSjhDdTVBY0NhTHFPT2tVTUp4QkNjdkZqKzd3L3JnOVpyVW4yRzlkNlR4Y2YvTHZJQlB5Q0xoQkV5ZERxcldDUT09Cg=="
+  "version": "0.4.18",
+  "notes": "Lyrics now load through Vira, with a link to where they came from.",
+  "date": "2026-12-23T23:59:52.499Z",
+  "file": "Vira_0.4.18_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbG5xbHc1SWJJTFM5Nkw5Q3JWc3ZhcHNSbW9pSmtWS05VMXdHcUZuaktELzNmT3d6cjBQL2lMSEtWQ1JvK2wzNDNCRTNTa0JSKzY0RUVpdllFZjJLbDF2clVHcFpDWHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDcwMzkyCWZpbGU6VmlyYV8wLjQuMThfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNC4xOApuZGJSZ09kZTk3Q2xKQU94Nmgrd3dZTmpsUklwOWFmd3RGemlQVVIzNVpYUVlnYzFYS0dwWmhiN3lNcWVHbnNoV3Vpelp0TXI5NGFTcnl2RWhBYUlEZz09Cg=="
 }
