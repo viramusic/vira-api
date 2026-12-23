@@ -569,7 +569,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
     );
 
     app.get(
-        "/api/v1/auth/oauth/:provider/callback",
+        "/api/v1/oauth/:provider/callback",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const { provider } = req.params as { provider: string };

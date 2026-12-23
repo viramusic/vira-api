@@ -59,6 +59,7 @@ Tests seed dummy `DATABASE_URL`, `JAMENDO_CLIENT_ID` and `LAVALINK_PASSWORD` val
 - Health and configuration: `GET /api/v1/health`, `GET /api/v1/providers/status`
 - Search and catalog: `/api/v1/search*`, `/api/v1/tracks*`, `/api/v1/artists*`, `/api/v1/albums*`
 - Playback: `/api/v1/resolve/:query`, `/api/v1/tracks/:id/playback`, `/api/v1/video*`, `/api/v1/audio/:videoId`
+- Lyrics: `/api/v1/lyrics` (lrc.red, LRCLIB search, lyrics.ovh fallback)
 - Accounts: `/api/v1/auth/*` (email/password and Google/Discord OAuth), `/api/v1/me/*`
 - Playlists and collaboration: `/api/v1/me/playlists*`, `/api/v1/playlists/:id`, `/api/v1/me/playlist-invites*`
 - Listening rooms: `/api/v1/listen*` and the playback WebSocket at `/api/v1/me/playback`

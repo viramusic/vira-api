@@ -21,6 +21,7 @@ import { registerHealthRoutes } from "./routes/health.js";
 import { registerImportRoutes } from "./routes/imports.js";
 import { registerLibraryRoutes } from "./routes/library.js";
 import { registerListenRoutes } from "./routes/listen.js";
+import { registerLyricsRoutes } from "./routes/lyrics.js";
 import { registerMediaRoutes } from "./routes/media.js";
 import { registerMeRoutes } from "./routes/me.js";
 import { registerPlaybackSocket } from "./routes/playbackSocket.js";
@@ -135,14 +136,14 @@ export async function buildServer() {
             req.routeOptions?.url || (req.url || "").split("?")[0] || "",
         );
         if (
-            path === "/api/v1/health" ||
-            path === "/api/v1/live" ||
+            path === "/v1/health" ||
+            path === "/v1/live" ||
             path.startsWith("/docs") ||
-            path.startsWith("/api/v1/auth") ||
+            path.startsWith("/v1/auth") ||
             // Admin routes check x-admin-secret themselves, so a fresh deployment can create its first API key.
-            path === "/api/v1/admin" ||
-            path.startsWith("/api/v1/admin/") ||
-            path === "/api/import/apple-music" ||
+            path === "/v1/admin" ||
+            path.startsWith("/v1/admin/") ||
+            path === "/v1/import/apple-music" ||
             path.startsWith("/email/") ||
             path.startsWith("/hooks/") // checked by its own signature
         )
@@ -191,6 +192,7 @@ export async function buildServer() {
     registerCatalogRoutes(app);
     registerResolveRoutes(app);
     registerMediaRoutes(app);
+    registerLyricsRoutes(app);
     registerPlayerRoutes(app);
     registerLibraryRoutes(app);
     registerMeRoutes(app);

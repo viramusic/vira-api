@@ -4,10 +4,8 @@ import { resolveWithWorker, youtubeBlocked } from "./ytDlpWorker.js";
 // Tries local yt-dlp first (reliable), then public Piped instances as fallback.
 
 const PIPED_INSTANCES = [
-    "https://pipedapi.kavin.rocks",
-    "https://pipedapi.reallyaweso.me",
-    "https://pipedapi.adminforge.de",
     "https://api.piped.private.coffee",
+    "https://pipedapi.ducks.party",
 ];
 
 export function extractVideoId(urlOrId: string): string | null {

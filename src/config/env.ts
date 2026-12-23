@@ -86,6 +86,10 @@ const schema = z.object({
         .optional()
         .default("https://conductor.monochrome.st"),
 
+    // LRCLIB server-side app key (optional; registered apps get higher rate limits).
+    // Server-side apps authenticate with the secret key alone, not the public app id.
+    LRCLIB_API_KEY: optionalSecret,
+
     GOOGLE_CLIENT_ID: z.string().optional().default(""),
     GOOGLE_CLIENT_SECRET: optionalSecret,
     GOOGLE_REDIRECT_URI: z.string().optional().default(""),
@@ -163,6 +167,9 @@ export const env = {
     monochrome: {
         apiKey: e.MONOCHROME_API_KEY,
         apiBase: e.MONOCHROME_API_BASE.replace(/\/+$/, ""),
+    },
+    lyrics: {
+        lrclibApiKey: e.LRCLIB_API_KEY,
     },
     google: {
         clientId: e.GOOGLE_CLIENT_ID,
