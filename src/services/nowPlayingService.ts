@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { cacheGet, cacheSet } from "../cache/cache.js";
 
 /** Which of a person's devices is playing, so the others can show it and offer to switch.
@@ -11,6 +12,16 @@ export type NowPlaying = {
   isPlaying: boolean;
   updatedAt: number;
 };
+
+/** What a device sends when it starts, stops or skips, and every so often while it plays. */
+export const playbackReport = z.object({
+  deviceId: z.string().regex(/^[\w-]{8,64}$/),
+  deviceName: z.string().min(1).max(40),
+  track: z.record(z.unknown()).refine((t) => JSON.stringify(t).length <= 4000, "Track too big"),
+  position: z.number().min(0).max(86_400),
+  isPlaying: z.boolean(),
+  start: z.boolean().optional().default(false),
+});
 
 const STALE_MS = 75_000; // devices report every 30 seconds while playing (10 in apps before 0.4.13)
 const byUser = new Map<string, NowPlaying>();
@@ -26,6 +37,32 @@ export function watchNowPlaying(userId: string, fn: (np: NowPlaying | null) => v
     set!.delete(fn);
     if (set!.size === 0) listeners.delete(userId);
   };
+}
+
+/** Tells the others when a playing device goes quiet, so they don't show it as playing for ever. */
+const quiet = new Map<string, NodeJS.Timeout>();
+function watchForQuiet(userId: string, s: NowPlaying, ms: number) {
+  clearTimeout(quiet.get(userId));
+  const timer = setTimeout(() => {
+    quiet.delete(userId);
+    if (byUser.get(userId) !== s) return;
+    byUser.delete(userId);
+    announce(userId, s);
+  }, ms);
+  timer.unref();
+  quiet.set(userId, timer);
+}
+
+const GONE_MS = 6_000; // long enough to reconnect after a blip
+
+/** A device's live connection dropped while it was playing: keep its spot, and let go of it unless it's soon back. */
+export function deviceGone(userId: string, deviceId: string) {
+  const s = getNowPlaying(userId);
+  if (!s?.isPlaying || s.deviceId !== deviceId) return;
+  const { updatedAt, ...report } = s;
+  const position = report.position + (Date.now() - updatedAt) / 1000;
+  void saveLastPlayback(userId, { ...report, position: Math.min(position, Number(report.track.duration) || position) }).catch(() => {});
+  watchForQuiet(userId, s, GONE_MS);
 }
 
 function announce(userId: string, before: NowPlaying | null) {
@@ -54,7 +91,11 @@ export function reportNowPlaying(userId: string, report: Omit<NowPlaying, "updat
   const mine = !current || current.deviceId === report.deviceId;
   if (start || mine || !current.isPlaying) {
     // A paused device only keeps its place if nothing else is playing.
-    if (report.isPlaying || mine) byUser.set(userId, { ...report, updatedAt: Date.now() });
+    if (report.isPlaying || mine) {
+      const s = { ...report, updatedAt: Date.now() };
+      byUser.set(userId, s);
+      watchForQuiet(userId, s, STALE_MS);
+    }
     announce(userId, current);
     return { active: true, current: getNowPlaying(userId) };
   }

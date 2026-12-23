@@ -29,6 +29,9 @@ const schema = z.object({
   LAVALINK_REGION: z.string().default("us_east"),
   LAVALINK_IDENTIFIER: z.string().default("main"),
   LAVALINK_SECURE: bool.optional().default(false),
+  // Asked before Lavalink when Monochrome has no sound. Leave empty to skip it.
+  NODELINK_URL: z.string().optional().default(""),
+  NODELINK_PASSWORD: z.string().optional().default(""),
   SEARCH_PROVIDERS: z.string().optional().default(""),
 
   SPOTIFY_CLIENT_ID: z.string().optional().default(""),
@@ -85,6 +88,7 @@ export const env = {
     identifier: e.LAVALINK_IDENTIFIER,
     secure: e.LAVALINK_SECURE,
   },
+  nodelink: { url: e.NODELINK_URL.replace(/\/+$/, ""), password: e.NODELINK_PASSWORD },
   searchProviders: e.SEARCH_PROVIDERS ? e.SEARCH_PROVIDERS.split(",").map(s => s.trim().toLowerCase()).filter(Boolean) : null,
   spotify: {
     clientId: e.SPOTIFY_CLIENT_ID,

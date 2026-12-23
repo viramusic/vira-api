@@ -1,6 +1,7 @@
 import { getProvider } from "../providers/index.js";
 import { searchTracks } from "./searchService.js";
 import { lavalink } from "../lavalink/client.js";
+import { nodelink, nodelinkReady } from "../lavalink/nodelink.js";
 import { logger } from "../config/logger.js";
 import { cached } from "../cache/cache.js";
 import { extractVideoId } from "../providers/youtubeStream.js";
@@ -287,14 +288,20 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
   };
 }
 
-async function tryLavalinkResolve(query: string, track?: NormalizedTrack, quality: "auto" | "high" | "lossless" = "auto"): Promise<PlaybackResolution | null> {
+/** The backup when Monochrome has no sound: NodeLink first, then Lavalink. */
+async function tryLavalinkResolve(query: string, track?: NormalizedTrack, quality: AudioQuality = "auto"): Promise<PlaybackResolution | null> {
+  const viaNodelink = nodelinkReady() ? await searchNode(nodelink, "nodelink", query, track, quality) : null;
+  return viaNodelink ?? (await searchNode(lavalink, "lavalink", query, track, quality));
+}
+
+async function searchNode(node: Pick<typeof lavalink, "loadTracks">, name: "nodelink" | "lavalink", query: string, track: NormalizedTrack | undefined, quality: AudioQuality): Promise<PlaybackResolution | null> {
   // Prefer ytsearch. Only fall back when the source actually fails/unavailable.
   const prefixes = ["ytsearch:", "ytmsearch:", "scsearch:"];
   for (const prefix of prefixes) {
     try {
       const identifier = `${prefix}${query}`;
-      logger.info({ stage: "resolve.lavalink.loadTracks", prefix, queryLen: query.length }, "Resolving via Lavalink search");
-      const result = await lavalink.loadTracks(identifier);
+      logger.info({ stage: "resolve.lavalink.loadTracks", node: name, prefix, queryLen: query.length }, "Resolving via Lavalink search");
+      const result = await node.loadTracks(identifier);
       const loadType = result?.loadType;
       logger.info({ stage: "resolve.lavalink.result", prefix, loadType, dataCount: Array.isArray(result?.data) ? result.data.length : (result?.data?.tracks?.length ?? (result?.data ? 1 : 0)) }, "Lavalink loadTracks result");
 
@@ -321,12 +328,12 @@ async function tryLavalinkResolve(query: string, track?: NormalizedTrack, qualit
           const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
           const audioUrl = await resolveYouTubeAudio(info.uri, quality);
           if (audioUrl) {
-            logger.info({ stage: "resolve.lavalink.youtube_audio_ok", prefix, title: info.title || query }, "Resolved Lavalink result to direct audio URL");
+            logger.info({ stage: "resolve.lavalink.youtube_audio_ok", node: name, prefix, title: info.title || query }, "Resolved Lavalink result to direct audio URL");
             return {
               track: pickedTrack,
               playable: true,
               playbackType: "full",
-              source: "lavalink->youtube",
+              source: `${name}->youtube`,
               url: audioUrl,
               lavalink: { loadType, track: picked.encoded, info },
             };
@@ -338,16 +345,17 @@ async function tryLavalinkResolve(query: string, track?: NormalizedTrack, qualit
       }
 
       // Fallback: return encoded Lavalink track (usable by Lavalink player endpoints, not HTML <audio>).
-      logger.info({ stage: "resolve.lavalink.encoded_only", prefix, title: info.title || query }, "Returning Lavalink encoded track without browser URL");
+      logger.info({ stage: "resolve.lavalink.encoded_only", node: name, prefix, title: info.title || query }, "Returning Lavalink encoded track without browser URL");
       return {
         track: pickedTrack,
         playable: true,
         playbackType: "lavalink",
-        source: "lavalink",
+        source: name,
         lavalink: { loadType, track: picked.encoded, info },
       };
     } catch (err) {
       logger.warn({ stage: "resolve.lavalink.exception", prefix, message: err instanceof Error ? err.message : String(err) }, "Lavalink resolve attempt failed");
+      if (name === "nodelink") return null; // it's down, so don't try its other searches
       // try next prefix
     }
   }

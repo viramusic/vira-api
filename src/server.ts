@@ -30,8 +30,9 @@ import { readAvatar, removeAvatar, saveAvatar } from "./services/avatarService.j
 import { monochromeProvider } from "./providers/monochrome.js";
 import { openStream, registerListenRoutes } from "./routes/listen.js";
 import { registerAccountRoutes } from "./routes/account.js";
+import { registerPlaybackSocket } from "./routes/playbackSocket.js";
 import { getMixes, getMixSeeds, mixesSchema, saveMixes } from "./services/myMixesService.js";
-import { getLastPlayback, getNowPlaying, reportNowPlaying, saveLastPlayback, watchNowPlaying } from "./services/nowPlayingService.js";
+import { getLastPlayback, getNowPlaying, playbackReport, reportNowPlaying, saveLastPlayback, watchNowPlaying } from "./services/nowPlayingService.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 
@@ -1365,6 +1366,8 @@ export async function buildServer() {
   });
 
   // What's playing on the person's other devices (desktop app, web player).
+  registerPlaybackSocket(app);
+  // The same over plain requests, for apps before 0.4.14 and the Rust alpha.
   app.get("/api/v1/me/now-playing", async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
     return { nowPlaying: getNowPlaying(r.user!.id), last: await getLastPlayback(r.user!.id).catch(() => null) };
@@ -1380,14 +1383,7 @@ export async function buildServer() {
   });
   app.put("/api/v1/me/now-playing", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
     const r = req as AuthedRequest; await requireUser(r, reply); if (reply.sent) return;
-    const body = z.object({
-      deviceId: z.string().regex(/^[\w-]{8,64}$/),
-      deviceName: z.string().min(1).max(40),
-      track: z.record(z.unknown()).refine((t) => JSON.stringify(t).length <= 4000, "Track too big"),
-      position: z.number().min(0).max(86_400),
-      isPlaying: z.boolean(),
-      start: z.boolean().optional().default(false),
-    }).safeParse(req.body);
+    const body = playbackReport.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: { code: "BAD_REQUEST", message: body.error.message } });
     const { start, ...report } = body.data;
     const result = reportNowPlaying(r.user!.id, report, start);

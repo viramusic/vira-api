@@ -13,6 +13,7 @@ export const logger = pino({
       "env.DATABASE_URL",
       "env.REDIS_URL",
       "env.LAVALINK_PASSWORD",
+      "env.NODELINK_PASSWORD",
       "env.JAMENDO_CLIENT_SECRET",
       "env.API_SECRET",
     ],
