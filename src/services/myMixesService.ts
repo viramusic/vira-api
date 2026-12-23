@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "../db/prisma.js";
+import { cleanArtistName } from "./artistName.js";
 
 /** My Mixes, kept on the account so every device shows the same ones. They're made fresh each day (UTC). */
 export const MAX_MIXES = 6;
@@ -32,7 +33,8 @@ export function seedsFromHistory(rows: HistoryRow[]) {
   const artists = new Map<string, { artist: string; cover: string; plays: number; songs: Map<string, { track: MixTrack; count: number }> }>();
   for (const h of rows) {
     const id = h.providerId || "";
-    const name = h.artistName.replace(/\s*-\s*Topic$/i, "").split(/,| & | feat\.? | ft\.? | x /i)[0]!.trim();
+    const artistName = cleanArtistName(h.artistName, h.title);
+    const name = artistName.split(/,| & | feat\.? | ft\.? | x /i)[0]!.trim();
     if (!id || !name || h.provider === "local" || /^local[_-]/.test(id) || /^(unknown artist|local file)$/i.test(name)) continue;
     const key = name.toLowerCase();
     let a = artists.get(key);
@@ -47,7 +49,7 @@ export function seedsFromHistory(rows: HistoryRow[]) {
       const sourceUrl = (h.metadata as { sourceUrl?: unknown } | null)?.sourceUrl;
       a.songs.set(songKey, {
         count: 1,
-        track: { id, title: h.title, artist: h.artistName, album: h.albumTitle || "", duration: h.duration, cover, ...(h.provider ? { provider: h.provider } : {}), ...(typeof sourceUrl === "string" ? { sourceUrl } : {}) },
+        track: { id, title: h.title, artist: artistName, album: h.albumTitle || "", duration: h.duration, cover, ...(h.provider ? { provider: h.provider } : {}), ...(typeof sourceUrl === "string" ? { sourceUrl } : {}) },
       });
     }
   }
@@ -73,7 +75,7 @@ export function newMixes(existing: string[], incoming: MixInput[]): MixInput[] {
 
 export async function getMixes(userId: string) {
   const rows = await prisma.dailyMix.findMany({ where: { userId, validForDate: today() }, orderBy: { slot: "asc" } });
-  return rows.map((r) => ({
+  return rows.map((r: { title: string; artwork: string | null; metadata: unknown; generatedAt: Date }) => ({
     id: `mix:${r.title.toLowerCase()}`,
     name: `${r.title} Mix`,
     artist: r.title,
@@ -100,8 +102,8 @@ export async function saveMixes(userId: string, incoming: MixInput[]) {
   const job = (saving.get(userId) ?? Promise.resolve()).catch(() => {}).then(async () => {
     const day = today();
     const existing = await prisma.dailyMix.findMany({ where: { userId, validForDate: day }, select: { title: true, slot: true } });
-    const start = Math.max(-1, ...existing.map((m) => m.slot)) + 1;
-    const add = newMixes(existing.map((m) => m.title), incoming);
+    const start = Math.max(-1, ...existing.map((m: { slot: number }) => m.slot)) + 1;
+    const add = newMixes(existing.map((m: { title: string }) => m.title), incoming);
     if (add.length) {
       await prisma.dailyMix.createMany({
         data: add.map((m, i) => ({ userId, slot: start + i, title: m.artist, artwork: m.cover || null, seedType: "artists", seedValue: m.artist, validForDate: day, metadata: { tracks: m.tracks } })),

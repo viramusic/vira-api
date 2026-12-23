@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ lavalink: vi.fn(), env: { nodelink: { url: "https://node.test", password: "p" } } }));
+const m = vi.hoisted(() => ({ lavalink: vi.fn(), youtube: vi.fn(), env: { nodelink: { url: "https://node.test", password: "p" } } }));
 vi.mock("../src/config/env.js", () => ({ env: m.env }));
 vi.mock("../src/config/logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("../src/cache/cache.js", () => ({ cached: (_: string, _o: unknown, run: () => unknown) => run() }));
@@ -7,18 +7,22 @@ vi.mock("../src/services/searchService.js", () => ({ searchTracks: async () => [
 vi.mock("../src/providers/monochrome.js", () => ({ monochromeProvider: {} }));
 vi.mock("../src/providers/index.js", () => ({ getProvider: () => null }));
 vi.mock("../src/lavalink/client.js", () => ({ lavalink: { loadTracks: m.lavalink } }));
-vi.mock("../src/providers/youtubeStream.js", () => ({ resolveYouTubeAudio: async () => null, extractVideoId: () => null }));
+vi.mock("../src/providers/youtubeStream.js", () => ({ resolveYouTubeAudio: m.youtube, extractVideoId: () => null }));
 
 const found = (title: string) => ({ loadType: "search", data: [{ encoded: "e", info: { title, author: "Drake", length: 1000, uri: "https://www.youtube.com/watch?v=LP6wKYLccKI" } }] });
 const load = async () => (await import("../src/services/resolveService.js")).resolvePlayback;
-beforeEach(() => { vi.resetModules(); m.lavalink.mockReset().mockResolvedValue(found("from lavalink")); m.env.nodelink.url = "https://node.test"; });
+beforeEach(() => { vi.resetModules(); m.lavalink.mockReset().mockResolvedValue(found("from lavalink")); m.youtube.mockReset().mockResolvedValue(null); m.env.nodelink.url = "https://node.test"; });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
-it("asks NodeLink before Lavalink", async () => {
+it("races NodeLink and Lavalink and takes the faster answer", async () => {
+  m.youtube.mockResolvedValue("yt-url");
   const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(found("from nodelink")));
-  expect(await (await load())({ query: "Drake Headlines" })).toMatchObject({ source: "nodelink", lavalink: { info: { title: "from nodelink" } } });
+  let release!: (value: unknown) => void;
+  m.lavalink.mockReturnValue(new Promise((resolve) => (release = resolve)));
+  expect(await (await load())({ query: "Drake Headlines" })).toMatchObject({ source: "nodelink->youtube", url: "yt-url", lavalink: { info: { title: "from nodelink" } } });
   expect(f).toHaveBeenCalledTimes(1);
-  expect(m.lavalink).not.toHaveBeenCalled();
+  expect(m.lavalink).toHaveBeenCalledTimes(1);
+  release(found("from lavalink"));
 });
 
 it("uses Lavalink when NodeLink finds nothing", async () => {

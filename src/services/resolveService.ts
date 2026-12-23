@@ -8,6 +8,7 @@ import { extractVideoId } from "../providers/youtubeStream.js";
 import { monochromeProvider, resolveAlternateVersion } from "../providers/monochrome.js";
 import { cleanedQueries, pickVersion, titleAsked } from "./songMatch.js";
 import { explicitRecording } from "./versionFixes.js";
+import { cleanArtistName } from "./artistName.js";
 import type { NormalizedTrack, PlaybackType } from "../providers/types.js";
 
 export interface PlaybackResolution {
@@ -55,7 +56,6 @@ export async function resolvePlayback(input: ResolveInput, fresh = false): Promi
 
 async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution> {
   const quality = input.quality || "auto";
-  let track: NormalizedTrack | null = null;
   const started = Date.now();
   logger.info({ stage: "resolve.start", hasTrackId: Boolean(input.trackId), hasQuery: Boolean(input.query), hasSourceUrl: Boolean(input.sourceUrl), provider: input.provider || null }, "Playback resolve requested");
 
@@ -94,7 +94,7 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
           const audioUrl = await resolveYouTubeAudio(info.uri, quality);
           if (audioUrl) {
             logger.info({ stage: "resolve.spotify.youtube_ok", ms: Date.now() - started }, "Resolved Spotify track via YouTube audio");
-            return { track: { title: info.title || input.query || "Track", artist: info.author || null, artwork: info.artworkUrl || null, duration: info.length ? Math.round(info.length/1000) : undefined }, playable: true, playbackType: "full", source: "spotify->youtube", url: audioUrl, lavalink: { loadType: loaded.loadType, info } };
+            return { track: { title: info.title || input.query || "Track", artist: cleanArtistName(info.author || "", info.title) || null, artwork: info.artworkUrl || null, duration: info.length ? Math.round(info.length/1000) : undefined }, playable: true, playbackType: "full", source: "spotify->youtube", url: audioUrl, lavalink: { loadType: loaded.loadType, info } };
           }
         }
         const lavalinkResult = await tryLavalinkResolve(q || input.query || info.title || "", undefined, quality);
@@ -108,143 +108,233 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
     // fall through to normal query resolution
   }
 
-  // Prefer Monochrome first when requested (audio source priority).
+  const cleanOnly = Boolean(input.cleanOnly);
+  const playsVideos = Boolean(input.playsVideos);
   const wantsMonochrome = input.provider === "monochrome" || String(input.trackId || "").startsWith("monochrome:");
-  if (wantsMonochrome) {
-    const rawId = String(input.trackId || "").replace(/^monochrome:/, "").trim();
-    if (rawId) {
-      // Look up the song so a clean copy can be swapped for the explicit release, and a copy with no stream for one that has.
-      const info = await monochromeProvider.getTrack!(rawId).catch(() => null);
-      const fixed = info && !input.cleanOnly ? await explicitRecording(info, quality, Boolean(input.playsVideos)) : null;
-      if (fixed) return { track: info!, playable: true, playbackType: "full", ...fixed };
-      let mc: any = null;
-      if (info && !info.explicit && !input.cleanOnly) {
-        const alt = await resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: true }, quality).catch(() => null);
-        if (alt?.stream?.url && alt.id !== info.id) {
-          const altInfo = await monochromeProvider.getTrack!(alt.id).catch(() => null);
-          if (altInfo?.explicit) {
-            logger.info({ stage: "resolve.monochrome.explicit_swap" }, "Playing the explicit release instead of the clean one");
-            mc = alt.stream;
-          }
-        }
-      }
-      if (!mc) mc = await monochromeProvider.resolveByTrackId(rawId, quality).catch(() => {
-        logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying YouTube");
-        return null;
-      });
-      if (!mc?.url && info) {
-        const alt = await resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: !input.cleanOnly }, quality).catch(() => null);
-        if (alt?.stream?.url) {
-          logger.info({ stage: "resolve.monochrome.alternate" }, "Track had no stream; playing another release of the same song");
-          mc = alt.stream;
-        }
-      }
-      if (mc?.url) {
-        logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
-        return {
-          track: { title: input.query || "Track", artist: null, artwork: null },
-          playable: true,
-          playbackType: "full",
-          source: "monochrome",
-          url: mc.url,
-        };
-      }
-    }
-    // Monochrome unavailable/missing: fall back to YouTube audio.
+  const monoId = wantsMonochrome ? String(input.trackId || "").replace(/^monochrome:/, "").trim() : "";
+  const filteredProvider = Boolean(input.provider && ["jamendo", "musicbrainz", "lavalink", "spotify"].includes(input.provider));
+
+  // An exact Monochrome id: resolve its stream and the YouTube fallback at the same time.
+  if (monoId) {
+    const fallbackQuery = input.query?.trim() || "";
+    const fallback = fallbackQuery ? tryLavalinkResolve(fallbackQuery, undefined, quality) : null;
+    const winner = await resolveMonochromeRequest(input, monoId, quality, started, fallback);
+    if (winner) return winner;
+    return { track: { title: input.query || "Track" }, playable: false, playbackType: "none", source: "unknown", reason: "No matching track found" };
+  }
+
+  if (input.trackId && !wantsMonochrome) {
+    const found = await getTrackById(input.trackId);
+    if (found) return await resolveTrackSources(found, quality, started);
     if (input.query) {
-      const lavalinkResult = await tryLavalinkResolve(input.query, undefined, quality);
-      if (lavalinkResult) return lavalinkResult;
+      const fallback = await tryLavalinkResolve(input.query, undefined, quality);
+      if (fallback) return fallback;
     }
-  }
-
-  if (input.trackId) {
-    track = await getTrackById(input.trackId);
-  } else if (input.query) {
-    // Keep general search parallel, but only start YouTube playback search on fallback.
-    const provider = input.provider && ["jamendo", "musicbrainz", "lavalink", "spotify"].includes(input.provider)
-      ? [input.provider]
-      : ["monochrome"];
-    const results = await searchTracks(input.query, 5, 0, provider);
-    track = pickVersion(input.query, results, input.cleanOnly);
-    if (!track && provider[0] === "monochrome") {
-      // Names from videos find nothing, or the wrong song, until the extras are gone.
-      for (const q of cleanedQueries(input.query)) {
-        track = pickVersion(q, await searchTracks(q, 12, 0, provider), input.cleanOnly);
-        if (track) {
-          logger.info({ stage: "resolve.monochrome.cleaned_name" }, "Found the song after tidying its name");
-          break;
-        }
-      }
-    }
-    // Monochrome always finds something. A song with another name is the wrong song, so look elsewhere instead.
-    track ??= (provider[0] === "monochrome" ? results.find((t) => titleAsked(input.query!, t)) : results[0]) ?? null;
-    if (track?.provider === "monochrome" && track.explicit === false && !input.cleanOnly) {
-      // Only a clean copy so far: look further down the results for the explicit one.
-      const q = `${track.artist.name} ${track.title}`;
-      const better = pickVersion(q, await searchTracks(q, 25, 0, provider));
-      if (better?.explicit) {
-        logger.info({ stage: "resolve.monochrome.explicit_swap" }, "Playing the explicit release instead of the clean one");
-        track = better;
-      }
-    }
-  }
-
-  if (!track && input.query) {
-    // Try Lavalink direct search as a last resort
-    const lavalinkResult = await tryLavalinkResolve(input.query, undefined, quality);
-    if (lavalinkResult) return lavalinkResult;
-    logger.info({ stage: "resolve.not_found", ms: Date.now() - started }, "No matching track found");
-    return { track: { title: input.query }, playable: false, playbackType: "none", source: "unknown", reason: "No matching track found" };
-  }
-
-  if (!track) {
     return { track: { title: input.query || input.trackId || "Unknown" }, playable: false, playbackType: "none", source: "unknown", reason: "Track not found" };
   }
 
-  if (track.provider === "monochrome" && !input.cleanOnly) {
-    const fixed = await explicitRecording(track, quality, Boolean(input.playsVideos));
-    if (fixed) return { track, playable: true, playbackType: "full", ...fixed };
+  if (input.query) {
+    const query = input.query;
+    // Provider-filtered lookups keep the old route; a plain song name races the music catalog and YouTube.
+    if (filteredProvider) {
+      const result = await resolveFromQuery(input, quality, started);
+      if (result) return result;
+    } else {
+      const candidates: Promise<PlaybackResolution | null>[] = [
+        resolveFromQuery(input, quality, started),
+        tryLavalinkResolve(query, undefined, quality),
+      ];
+      const winner = await fastestResolution(candidates);
+      if (winner) return winner;
+    }
+    logger.info({ stage: "resolve.not_found", ms: Date.now() - started }, "No matching track found");
+    return { track: { title: query }, playable: false, playbackType: "none", source: "unknown", reason: "No matching track found" };
   }
 
-  // Monochrome playback (direct stream URL, supports quality/lossless when available)
-  if ((track.provider === "monochrome" || input.provider === "monochrome") && track.id) {
-    const raw = String(track.id).replace(/^monochrome:/, "");
-    if (raw) {
-      const mc = await monochromeProvider.resolveByTrackId(raw, quality).catch(() => {
-        logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying Lavalink");
-        return null;
-      });
-      if (mc?.url) {
-        logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
-        return { track, playable: true, playbackType: "full", source: "monochrome", url: mc.url, reason: undefined };
+  return { track: { title: input.query || input.trackId || "Unknown" }, playable: false, playbackType: "none", source: "unknown", reason: "Track not found" };
+}
+
+/**
+ * Runs resolvers together. The first to find a playable audio link wins; a result that only
+ * names a Lavalink track (the desktop app plays its video) is kept in case no link arrives.
+ */
+function fastestResolution(candidates: Promise<PlaybackResolution | null>[]): Promise<PlaybackResolution | null> {
+  return new Promise((resolve) => {
+    let left = candidates.length;
+    let fallback: PlaybackResolution | null = null;
+    let finished = false;
+    if (!left) {
+      resolve(null);
+      return;
+    }
+    const finish = (result: PlaybackResolution | null) => {
+      if (finished) return;
+      finished = true;
+      resolve(result);
+    };
+    for (const candidate of candidates) {
+      void Promise.resolve(candidate)
+        .catch(() => null)
+        .then((result) => {
+          if (finished) return;
+          if (result?.playable && result.url) {
+            finish(result);
+            return;
+          }
+          if (result?.playable && !fallback) fallback = result;
+          if (--left === 0) finish(fallback);
+        });
+    }
+  });
+}
+
+/** Finds the song in the catalog (or the requested provider) and resolves it. */
+async function resolveFromQuery(input: ResolveInput, quality: AudioQuality, started: number): Promise<PlaybackResolution | null> {
+  const query = input.query!.trim();
+  if (!query) return null;
+  const cleanOnly = Boolean(input.cleanOnly);
+  const provider = input.provider && ["jamendo", "musicbrainz", "lavalink", "spotify"].includes(input.provider)
+    ? [input.provider]
+    : ["monochrome"];
+  const results = await searchTracks(query, 5, 0, provider);
+  let track = pickVersion(query, results, cleanOnly);
+  if (!track && provider[0] === "monochrome") {
+    // Names from videos find nothing, or the wrong song, until the extras are gone.
+    for (const q of cleanedQueries(query)) {
+      track = pickVersion(q, await searchTracks(q, 12, 0, provider), cleanOnly);
+      if (track) {
+        logger.info({ stage: "resolve.monochrome.cleaned_name" }, "Found the song after tidying its name");
+        break;
       }
     }
   }
+  // Monochrome always finds something. A song with another name is the wrong song, so look elsewhere instead.
+  track ??= (provider[0] === "monochrome" ? results.find((t) => titleAsked(query, t)) : results[0]) ?? null;
+  if (track?.provider === "monochrome" && track.explicit === false && !cleanOnly) {
+    // Only a clean copy so far: look further down the results for the explicit one.
+    const q = `${track.artist.name} ${track.title}`;
+    const better = pickVersion(q, await searchTracks(q, 25, 0, provider));
+    if (better?.explicit) {
+      logger.info({ stage: "resolve.monochrome.explicit_swap" }, "Playing the explicit release instead of the clean one");
+      track = better;
+    }
+  }
+  if (!track) return null;
+  if (track.provider === "monochrome") return await resolveMonochromeTrack(track, quality, cleanOnly, Boolean(input.playsVideos));
+  return await resolveTrackSources(track, quality, started);
+}
 
-  // 1) Provider-direct playback (Jamendo authorized stream URL)
+/** Resolves a Monochrome song, swapping in the fixed/alternate copy when needed. */
+async function resolveMonochromeTrack(track: NormalizedTrack, quality: AudioQuality, cleanOnly: boolean, playsVideos: boolean): Promise<PlaybackResolution | null> {
+  if (!cleanOnly) {
+    const fixed = await explicitRecording(track, quality, playsVideos);
+    if (fixed) return { track, playable: true, playbackType: "full", ...fixed };
+  }
+  const raw = String(track.id).replace(/^monochrome:/, "");
+  if (!raw) return null;
+  const mc = await monochromeProvider.resolveByTrackId(raw, quality).catch(() => {
+    logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying YouTube");
+    return null;
+  });
+  if (!mc?.url) return null;
+  logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
+  return { track, playable: true, playbackType: "full", source: "monochrome", url: mc.url, reason: undefined };
+}
+
+/** An exact Monochrome id, with the fixed explicit release and alternate copies handled. */
+async function resolveMonochromeRequest(
+  input: ResolveInput,
+  rawId: string,
+  quality: AudioQuality,
+  started: number,
+  initialFallback: Promise<PlaybackResolution | null> | null,
+): Promise<PlaybackResolution | null> {
+  const cleanOnly = Boolean(input.cleanOnly);
+  const playsVideos = Boolean(input.playsVideos);
+  const infoP = monochromeProvider.getTrack
+    ? monochromeProvider.getTrack(`monochrome:${rawId}`).catch(() => null)
+    : Promise.resolve(null);
+  const monochromeP = infoP.then(async (info) => {
+    if (info && !cleanOnly) {
+      const fixed = await explicitRecording(info, quality, playsVideos);
+      if (fixed) return { track: info, playable: true, playbackType: "full", ...fixed } as PlaybackResolution;
+    }
+    const directP: Promise<any> = monochromeProvider.resolveByTrackId(rawId, quality).catch(() => {
+      logger.warn({ stage: "resolve.monochrome.error" }, "Monochrome failed, trying YouTube");
+      return null;
+    });
+    if (info && !info.explicit && !cleanOnly) {
+      const altP = resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: true }, quality).catch(() => null);
+      const [direct, alt] = await Promise.all([directP, altP]);
+      let mc: any = direct;
+      if (alt?.stream?.url && alt.id !== info.id) {
+        const altInfo = monochromeProvider.getTrack ? await monochromeProvider.getTrack(alt.id).catch(() => null) : null;
+        if (altInfo?.explicit) {
+          logger.info({ stage: "resolve.monochrome.explicit_swap" }, "Playing the explicit release instead of the clean one");
+          return { track: info, playable: true, playbackType: "full", source: "monochrome", url: alt.stream.url, reason: undefined } as PlaybackResolution;
+        }
+      }
+      if (!mc?.url && alt?.stream?.url && alt.id !== info.id) {
+        logger.info({ stage: "resolve.monochrome.alternate" }, "Track had no stream; playing another release of the same song");
+        mc = alt.stream;
+      }
+      if (mc?.url) {
+        logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
+        return { track: info, playable: true, playbackType: "full", source: "monochrome", url: mc.url, reason: undefined } as PlaybackResolution;
+      }
+      return null;
+    }
+    let mc: any = await directP;
+    if (!mc?.url && info) {
+      const alt = await resolveAlternateVersion(`${info.artist.name} ${info.title}`, { title: info.title, artist: info.artist.name, skipId: info.id, preferExplicit: !cleanOnly }, quality).catch(() => null);
+      if (alt?.stream?.url && alt.id !== info.id) {
+        logger.info({ stage: "resolve.monochrome.alternate" }, "Track had no stream; playing another release of the same song");
+        mc = alt.stream;
+      }
+    }
+    if (mc?.url) {
+      logger.info({ stage: "resolve.monochrome.ok", quality: mc.quality, lossless: mc.lossless, format: mc.format }, "Resolved via Monochrome");
+      return { track: info || { title: input.query || "Track", artist: null, artwork: null }, playable: true, playbackType: "full", source: "monochrome", url: mc.url, reason: undefined } as PlaybackResolution;
+    }
+    return null;
+  });
+  let fallbackP = initialFallback;
+  if (!fallbackP) {
+    fallbackP = infoP.then((info) => {
+      if (!info) return null;
+      const query = `${cleanArtistName(info.artist.name, info.title)} ${info.title}`.trim();
+      return query ? tryLavalinkResolve(query, undefined, quality) : null;
+    });
+  }
+  return await fastestResolution([monochromeP, fallbackP]);
+}
+
+/** A provider's own stream, a YouTube/Lavalink stream, and fallbacks, whichever works first. */
+async function resolveTrackSources(track: NormalizedTrack, quality: AudioQuality, started: number): Promise<PlaybackResolution> {
   const provider = getProvider(track.provider);
-  if (track.provider !== "monochrome" && provider?.resolvePlayback) {
-    const resolved = await provider.resolvePlayback(track);
-    if (resolved?.url) {
-      logger.info({ stage: "resolve.provider_direct.ok", provider: track.provider, ms: Date.now() - started }, "Resolved via provider direct URL");
-      return {
+  const query = `${cleanArtistName(track.artist.name, track.title)} ${track.title}`.trim();
+  const directP: Promise<PlaybackResolution | null> = track.provider !== "monochrome" && provider?.resolvePlayback
+    ? Promise.resolve(provider.resolvePlayback(track)).then((resolved) => resolved?.url ? {
         track,
         playable: true,
         playbackType: resolved.type,
         source: track.provider,
         url: resolved.url,
-      };
-    }
+      } : null).catch(() => null)
+    : Promise.resolve(null);
+  let lavalinkResult: PlaybackResolution | null = null;
+  const lavalinkP = tryLavalinkResolve(query, track, quality).then((result) => {
+    lavalinkResult = result;
+    return result;
+  });
+  const winner = await fastestResolution([directP, lavalinkP]);
+  if (winner?.playable && winner.url) {
+    logger.info({ stage: "resolve.fastest.ok", source: winner.source, ms: Date.now() - started }, "Resolved via fastest source");
+    return winner;
   }
-
-  // 2) Lavalink fallback (search by "artist title")
-  const query = `${track.artist.name} ${track.title}`.trim();
-  const lavalinkResult = await tryLavalinkResolve(query, track, quality);
-  if (lavalinkResult && lavalinkResult.url) return lavalinkResult;
 
   // 3) If search result was Lavalink-only (no browser-playable URL), try to resolve the actual source.
   if (track.provider === "lavalink") {
-    // Prefer exact YouTube stream for the selected Lavalink/YouTube result.
     if (track.sourceUrl && /youtube\.com|youtu\.be/i.test(track.sourceUrl)) {
       try {
         const { resolveYouTubeAudio } = await import("../providers/youtubeStream.js");
@@ -290,8 +380,11 @@ async function resolveUncached(input: ResolveInput): Promise<PlaybackResolution>
 
 /** The backup when Monochrome has no sound: NodeLink first, then Lavalink. */
 async function tryLavalinkResolve(query: string, track?: NormalizedTrack, quality: AudioQuality = "auto"): Promise<PlaybackResolution | null> {
-  const viaNodelink = nodelinkReady() ? await searchNode(nodelink, "nodelink", query, track, quality) : null;
-  return viaNodelink ?? (await searchNode(lavalink, "lavalink", query, track, quality));
+  // Ask every node at once; whichever finds a playable stream first wins.
+  const attempts: Promise<PlaybackResolution | null>[] = [];
+  if (nodelinkReady()) attempts.push(searchNode(nodelink, "nodelink", query, track, quality));
+  attempts.push(searchNode(lavalink, "lavalink", query, track, quality));
+  return await fastestResolution(attempts);
 }
 
 async function searchNode(node: Pick<typeof lavalink, "loadTracks">, name: "nodelink" | "lavalink", query: string, track: NormalizedTrack | undefined, quality: AudioQuality): Promise<PlaybackResolution | null> {
@@ -317,7 +410,7 @@ async function searchNode(node: Pick<typeof lavalink, "loadTracks">, name: "node
       const info = picked.info || {};
       const pickedTrack = track ?? {
         title: info.title || query,
-        artist: info.author || null,
+        artist: cleanArtistName(info.author || "", info.title) || null,
         artwork: info.artworkUrl || null,
         duration: info.length ? Math.round(info.length / 1000) : undefined,
       };

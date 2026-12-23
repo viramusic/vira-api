@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: "vira-music-api",
+      name: "vira-api",
       cwd: __dirname,
       script: "dist/index.js",
       instances: 1,
