@@ -403,7 +403,11 @@ export async function signInOAuth(profile: OAuthProfile): Promise<OAuthResult> {
     await prisma.account.update({ where: { id: account.id }, data: tokenData(profile) });
     await prisma.user.update({
       where: { id: account.userId },
-      data: { lastLoginAt: new Date(), profileImage: profile.profileImage ?? account.user.profileImage },
+      data: {
+        lastLoginAt: new Date(),
+        // Only Google's or Discord's own picture is kept up to date. One the person uploaded, or removed, stays that way.
+        ...(profile.profileImage && account.user.profileImage?.startsWith("https://") ? { profileImage: profile.profileImage } : {}),
+      },
     });
     if (!isVerified(account.user)) await sendVerification(account.user);
     return { status: "signed_in", token: (await createSession(account.userId)).token, verified: isVerified(account.user) };
