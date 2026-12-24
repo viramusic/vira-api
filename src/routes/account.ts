@@ -9,6 +9,7 @@ import {
     type AuthedRequest,
 } from "../middleware/auth.js";
 import { sendError } from "../http/errors.js";
+import { apiPath } from "../http/prefixes.js";
 import {
     checkVerifyLink,
     confirmEmail,
@@ -72,8 +73,7 @@ export function registerAccountRoutes(
         return typeof token === "string" ? token : "";
     };
     // Mail scanners open links by themselves, so opening one only asks. The button confirms.
-    app.get(
-        "/api/v1/auth/verify",
+    app.get("/auth/verify",
         { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const token = tokenOf(req);
@@ -83,12 +83,11 @@ export function registerAccountRoutes(
                 reply,
                 200,
                 "Confirm your email",
-                `<p>Use <b>${esc(found.email)}</b> for your Vira account.</p><form method="post" action="/api/v1/auth/verify?token=${encodeURIComponent(token)}"><button autofocus>Confirm email</button></form>`,
+                `<p>Use <b>${esc(found.email)}</b> for your Vira account.</p><form method="post" action="${apiPath("/auth/verify")}?token=${encodeURIComponent(token)}"><button autofocus>Confirm email</button></form>`,
             );
         },
     );
-    app.post(
-        "/api/v1/auth/verify",
+    app.post("/auth/verify",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             if (!(await confirmEmail(tokenOf(req)))) return expired(reply);
@@ -101,8 +100,7 @@ export function registerAccountRoutes(
         },
     );
 
-    app.post(
-        "/api/v1/auth/verify/resend",
+    app.post("/auth/verify/resend",
         { config: { rateLimit: { max: 10, timeWindow: "10 minutes" } } },
         async (req, reply) => {
             const session = await requestSession(req);
@@ -148,7 +146,7 @@ export function registerAccountRoutes(
                 });
         },
     );
-    app.get("/api/v1/auth/inbox", async (req, reply) => {
+    app.get("/auth/inbox", async (req, reply) => {
         const session = await requestSession(req);
         if (!session)
             return reply
@@ -159,8 +157,7 @@ export function registerAccountRoutes(
         return { inbox: await inboxFor(session.user.email) };
     });
 
-    app.put(
-        "/api/v1/me/password",
+    app.put("/me/password",
         { config: { rateLimit: { max: 8, timeWindow: "15 minutes" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -195,9 +192,14 @@ export function registerAccountRoutes(
             }
         },
     );
+}
 
+/** Public email assets, mounted under EMAIL_PREFIX. */
+export function registerEmailRoutes(
+    app: FastifyInstance<any, any, any, any>,
+) {
     let header: Promise<Buffer> | null = null;
-    app.get("/email/header.png", async (_req, reply) => {
+    app.get("/header.png", async (_req, reply) => {
         header ??= readFile(
             new URL("../../assets/email/header.png", import.meta.url),
         );

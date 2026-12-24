@@ -120,18 +120,6 @@ model CachedMetadata {
   @@index([expiresAt])
 }
 
-model ApiKey {
-  id         String    @id @default(cuid())
-  name       String
-  keyHash    String    @unique
-  keyPrefix  String
-  active     Boolean   @default(true)
-  rateLimit  Int?
-  createdAt  DateTime  @default(now())
-  lastUsedAt DateTime?
-  revokedAt  DateTime?
-}
-
 model PlaybackHistory {
   id        String   @id @default(cuid())
   trackId   String?

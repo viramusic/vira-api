@@ -13,14 +13,14 @@ export function registerHealthRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
     // Cheap liveness for load balancers/uptime checks: no database or upstream probes.
-    app.get("/api/v1/live", async () => ({
+    app.get("/live", async () => ({
         status: "ok",
         app: "Vira Music API",
         version: "1.0.0",
         time: new Date().toISOString(),
     }));
 
-    app.get("/api/v1/health", async () => {
+    app.get("/health", async () => {
         const probes = await cached(
             "health:services",
             { ttl: HEALTH_CACHE_SECONDS, stale: HEALTH_STALE_SECONDS },
@@ -73,13 +73,13 @@ export function registerHealthRoutes(
             })),
         );
 
-    app.get("/api/v1/providers", async () => ({
+    app.get("/providers", async () => ({
         items: (await providerStatusItems()).map(({ id, name }) => ({
             id,
             name,
         })),
     }));
-    app.get("/api/v1/providers/status", async () => ({
+    app.get("/providers/status", async () => ({
         items: await providerStatusItems(),
     }));
 }

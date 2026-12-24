@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { sendRouteError } from "../http/errors.js";
+import { apiPath } from "../http/prefixes.js";
 import { VIDEO_ID, onlyOnce, servedLocally } from "../http/requestUtils.js";
 import { extractVideoId } from "../providers/youtubeStream.js";
 import { getSimilarTracks } from "../services/searchService.js";
@@ -17,8 +18,7 @@ const similarSchema = z.object({
 export function registerResolveRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get(
-        "/api/v1/tracks/:id/playback",
+    app.get("/tracks/:id/playback",
         { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const { id } = req.params as { id: string };
@@ -44,7 +44,7 @@ export function registerResolveRoutes(
     );
 
     // Songs like the one described. Works for any track, including ones the API has no record of.
-    app.get("/api/v1/similar", async (req, reply) => {
+    app.get("/similar", async (req, reply) => {
         const parsed = similarSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send({
@@ -66,8 +66,7 @@ export function registerResolveRoutes(
     });
 
     // Playback resolve. Playing music gets its own allowance, so history, device sync and artist photos can't use it up.
-    app.get(
-        "/api/v1/resolve/:query",
+    app.get("/resolve/:query",
         { config: { rateLimit: { max: 150, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const { query } = req.params as { query: string };
@@ -128,7 +127,7 @@ export function registerResolveRoutes(
                     if (id)
                         return {
                             ...result,
-                            url: `/api/v1/audio/${id}${onlyOnce(req)}`,
+                            url: apiPath(`/audio/${id}${onlyOnce(req)}`),
                         };
                 }
                 return result;

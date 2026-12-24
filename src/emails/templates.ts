@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { emailPath } from "../http/prefixes.js";
 
 export type Mail = { subject: string; html: string; text: string };
 
@@ -29,7 +30,7 @@ function layout(o: {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff">
 <tr><td align="center" style="padding:32px 20px 48px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px">
-<tr><td style="padding-bottom:36px"><img src="${env.publicUrl}/email/header.png" width="520" alt="Vira" style="display:block;width:100%;max-width:520px;height:auto;border:0;border-radius:12px;background:#b5d6ff;color:${INK};font:700 28px/110px ${FONT};text-align:center"></td></tr>
+<tr><td style="padding-bottom:36px"><img src="${env.publicUrl}${emailPath("/header.png")}" width="520" alt="Vira" style="display:block;width:100%;max-width:520px;height:auto;border:0;border-radius:12px;background:#b5d6ff;color:${INK};font:700 28px/110px ${FONT};text-align:center"></td></tr>
 <tr><td style="font-family:${FONT};color:${INK}">
 <h1 style="margin:0 0 12px;font-size:28px;line-height:34px;font-weight:700;letter-spacing:-0.6px">${esc(o.title)}</h1>
 ${o.body}

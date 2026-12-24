@@ -10,6 +10,7 @@ import {
 } from "../cache/cache.js";
 import { env } from "../config/env.js";
 import { HttpError } from "../http/errors.js";
+import { apiPath } from "../http/prefixes.js";
 import { bearerToken, requestSession } from "../middleware/auth.js";
 import {
     linkOAuthAccount,
@@ -142,7 +143,7 @@ function oauthRedirectUri(provider: "google" | "discord") {
     if (configured) return configured;
     // default to local API callback
     const base = env.apiPublicUrl || `http://localhost:${env.port}`;
-    return `${base}/api/v1/auth/oauth/${provider}/callback`;
+    return `${base}${apiPath(`/oauth/${provider}/callback`)}`;
 }
 
 function tokenLifetime(tokenJson: any): Date | null {
@@ -275,8 +276,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
     const mustVerify = (email: string) =>
         `Confirm your email first. Open the link we sent to ${email}, then sign in.`;
 
-    app.post(
-        "/api/v1/auth/register",
+    app.post("/auth/register",
         { config: { rateLimit: { max: 20, timeWindow: "1 hour" } } },
         async (req, reply) => {
             const body = z
@@ -310,8 +310,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
         },
     );
 
-    app.post(
-        "/api/v1/auth/login",
+    app.post("/auth/login",
         { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const body = z
@@ -360,13 +359,13 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
         },
     );
 
-    app.post("/api/v1/auth/logout", async (req, reply) => {
+    app.post("/auth/logout", async (req, reply) => {
         const token = bearerToken(req);
         if (token) await logoutByToken(token).catch(() => {});
         return { ok: true };
     });
 
-    app.get("/api/v1/auth/me", async (req, reply) => {
+    app.get("/auth/me", async (req, reply) => {
         if (!bearerToken(req))
             return reply.code(401).send({
                 error: {
@@ -386,8 +385,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
     });
 
     // OAuth (Google / Discord)
-    app.get(
-        "/api/v1/auth/oauth/:provider/start",
+    app.get("/auth/oauth/:provider/start",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const { provider } = req.params as { provider: string };
@@ -455,8 +453,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
     );
 
     // Desktop sign-ins get a short-lived code instead of the token, so the token never reaches browser history.
-    app.post(
-        "/api/v1/auth/oauth/exchange",
+    app.post("/auth/oauth/exchange",
         { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const parsed = z
@@ -478,8 +475,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
         },
     );
 
-    app.post(
-        "/api/v1/auth/oauth/link",
+    app.post("/auth/oauth/link",
         { config: { rateLimit: { max: 15, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const body = z
@@ -568,8 +564,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
         },
     );
 
-    app.get(
-        "/api/v1/auth/oauth/:provider/callback",
+    app.get("/oauth/:provider/callback",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const { provider } = req.params as { provider: string };
@@ -685,7 +680,7 @@ export function registerAuthRoutes(app: FastifyInstance<any, any, any, any>) {
     );
 
     // OAuth config status
-    app.get("/api/v1/auth/providers", async () => {
+    app.get("/auth/providers", async () => {
         return {
             google: {
                 configured: Boolean(

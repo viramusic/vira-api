@@ -56,16 +56,14 @@ Tests seed dummy `DATABASE_URL`, `JAMENDO_CLIENT_ID` and `LAVALINK_PASSWORD` val
 
 ## Main API areas
 
-- Health and configuration: `GET /api/v1/health`, `GET /api/v1/providers/status`
-- Search and catalog: `/api/v1/search*`, `/api/v1/tracks*`, `/api/v1/artists*`, `/api/v1/albums*`
-- Playback: `/api/v1/resolve/:query`, `/api/v1/tracks/:id/playback`, `/api/v1/video*`, `/api/v1/audio/:videoId`
-- Lyrics: `/api/v1/lyrics` (lrc.red, LRCLIB search, lyrics.ovh fallback)
-- Accounts: `/api/v1/auth/*` (email/password and Google/Discord OAuth), `/api/v1/me/*`
-- Playlists and collaboration: `/api/v1/me/playlists*`, `/api/v1/playlists/:id`, `/api/v1/me/playlist-invites*`
-- Listening rooms: `/api/v1/listen*` and the playback WebSocket at `/api/v1/me/playback`
-- Imports: `/api/v1/import/playlist-url`, `/api/v1/import/spotify/playlist`, `/api/import/apple-music*`
-- Admin API keys: `/api/v1/admin/api-keys*` (requires `API_SECRET` and the `x-admin-secret` header)
-- Interactive docs: `/docs`
+- Health and configuration: `GET /v1/health`, `GET /v1/providers/status`
+- Search and catalog: `/v1/search*`, `/v1/tracks*`, `/v1/artists*`, `/v1/albums*`
+- Playback: `/v1/resolve/:query`, `/v1/tracks/:id/playback`, `/v1/video*`, `/v1/audio/:videoId`
+- Lyrics: `/v1/lyrics` (lrc.red, LRCLIB search, lyrics.ovh fallback)
+- Accounts: `/v1/auth/*` (email/password and Google/Discord OAuth), `/v1/me/*`
+- Playlists and collaboration: `/v1/me/playlists*`, `/v1/playlists/:id`, `/v1/me/playlist-invites*`
+- Listening rooms: `/v1/listen*` and the playback WebSocket at `/v1/me/playback`
+- Imports: `/v1/import/playlist-url`, `/v1/import/spotify/playlist`, `/api/import/apple-music*`
 
 All error responses use `{ "error": { "code": "...", "message": "..." } }`.
 
@@ -84,9 +82,8 @@ The server handles `SIGINT` and `SIGTERM` gracefully, closing HTTP connections, 
 
 ## Configuration notes
 
-- `API_SECRET` is required to use the admin API-key endpoints; without it they fail closed.
-- `API_KEY_REQUIRED=true` enables the global API-key hook, which also accepts a valid `Authorization: Bearer <session token>` for signed-in users.
-- `API_SECRET` and `LAVALINK_PASSWORD` are read from the environment only. Never commit `.env`.
+- `API_SECRET` is only a fallback for `EMAIL_TOKEN_SECRET` and `OAUTH_TOKEN_ENCRYPTION_KEY`; set those explicitly in production.
+- Secrets such as `API_SECRET` and `LAVALINK_PASSWORD` are read from the environment only. Never commit `.env`.
 - Lavalink must expose the v4 REST/WebSocket API. `NODELINK_URL` is optional and is tried before Lavalink.
 - Spotify playlist import works through Lavalink when available, then public Spotify embeds/Web API; `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` enable the Web API path.
 - OAuth states, desktop sign-in codes and pending account links are stored in the cache backend (Redis/Upstash when configured, memory otherwise).

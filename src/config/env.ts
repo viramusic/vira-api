@@ -55,7 +55,6 @@ const schema = z.object({
     EMAIL_TOKEN_SECRET: strongSecret("EMAIL_TOKEN_SECRET"),
     OAUTH_TOKEN_ENCRYPTION_KEY: strongSecret("OAUTH_TOKEN_ENCRYPTION_KEY"),
     CORS_ORIGIN: z.string().optional().default("*"),
-    API_KEY_REQUIRED: bool.optional().default(false),
 
     DATABASE_URL: requiredValue("DATABASE_URL"),
     REDIS_URL: z.string().optional().default(""),
@@ -133,7 +132,6 @@ export const env = {
     emailTokenSecret: e.EMAIL_TOKEN_SECRET,
     oauthTokenEncryptionKey: e.OAUTH_TOKEN_ENCRYPTION_KEY,
     corsOrigin: e.CORS_ORIGIN,
-    apiKeyRequired: e.API_KEY_REQUIRED,
     databaseUrl: e.DATABASE_URL,
     redisUrl: e.REDIS_URL,
     upstashRedisRestUrl: e.UPSTASH_REDIS_REST_URL,

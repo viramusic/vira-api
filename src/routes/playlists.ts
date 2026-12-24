@@ -27,7 +27,7 @@ export function registerPlaylistRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
     // Playlists (auth required)
-    app.get("/api/v1/me/playlists", async (req, reply) => {
+    app.get("/me/playlists", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -104,7 +104,7 @@ export function registerPlaylistRoutes(
         };
     });
 
-    app.get("/api/v1/me/playlists/:id", async (req, reply) => {
+    app.get("/me/playlists/:id", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -144,7 +144,7 @@ export function registerPlaylistRoutes(
         return { playlist: pl, role: access.role };
     });
 
-    app.post("/api/v1/me/playlists", async (req, reply) => {
+    app.post("/me/playlists", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -184,7 +184,7 @@ export function registerPlaylistRoutes(
         return reply.code(201).send({ playlist });
     });
 
-    app.delete("/api/v1/me/playlists/:id", async (req, reply) => {
+    app.delete("/me/playlists/:id", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -196,7 +196,7 @@ export function registerPlaylistRoutes(
     });
 
     // User search for invites (usernames only; emails are never searchable)
-    app.get("/api/v1/users/search", async (req, reply) => {
+    app.get("/users/search", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -216,7 +216,7 @@ export function registerPlaylistRoutes(
     });
 
     // Update playlist (owner only)
-    app.put("/api/v1/me/playlists/:id", async (req, reply) => {
+    app.put("/me/playlists/:id", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -284,7 +284,7 @@ export function registerPlaylistRoutes(
     });
 
     // Add track to playlist (owner or collaborator)
-    app.post("/api/v1/me/playlists/:id/tracks", async (req, reply) => {
+    app.post("/me/playlists/:id/tracks", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -373,8 +373,7 @@ export function registerPlaylistRoutes(
     });
 
     // Remove track (owner or collaborator)
-    app.delete(
-        "/api/v1/me/playlists/:id/tracks/:trackId",
+    app.delete("/me/playlists/:id/tracks/:trackId",
         async (req, reply) => {
             const r = req as AuthedRequest;
             await requireUser(r, reply);
@@ -440,7 +439,7 @@ export function registerPlaylistRoutes(
     );
 
     // Reorder tracks (owner or collaborator)
-    app.put("/api/v1/me/playlists/:id/reorder", async (req, reply) => {
+    app.put("/me/playlists/:id/reorder", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -510,7 +509,7 @@ export function registerPlaylistRoutes(
     });
 
     // Playlist details (owner/collaborator/public viewer)
-    app.get("/api/v1/playlists/:id", async (req, reply) => {
+    app.get("/playlists/:id", async (req, reply) => {
         const r = req as AuthedRequest;
         await optionalUser(r);
         const { id } = req.params as { id: string };
@@ -559,7 +558,7 @@ export function registerPlaylistRoutes(
     });
 
     // Collaborators / invites
-    app.get("/api/v1/me/playlists/:id/collaborators", async (req, reply) => {
+    app.get("/me/playlists/:id/collaborators", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -607,7 +606,7 @@ export function registerPlaylistRoutes(
         return { collaborators, invites };
     });
 
-    app.post("/api/v1/me/playlists/:id/invites", async (req, reply) => {
+    app.post("/me/playlists/:id/invites", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -702,7 +701,7 @@ export function registerPlaylistRoutes(
         return reply.code(201).send({ invite });
     });
 
-    app.get("/api/v1/me/playlist-invites", async (req, reply) => {
+    app.get("/me/playlist-invites", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -729,7 +728,7 @@ export function registerPlaylistRoutes(
         return { items };
     });
 
-    app.post("/api/v1/me/playlist-invites/:id/accept", async (req, reply) => {
+    app.post("/me/playlist-invites/:id/accept", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -784,7 +783,7 @@ export function registerPlaylistRoutes(
         return { ok: true };
     });
 
-    app.post("/api/v1/me/playlist-invites/:id/decline", async (req, reply) => {
+    app.post("/me/playlist-invites/:id/decline", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -814,8 +813,7 @@ export function registerPlaylistRoutes(
         return { ok: true };
     });
 
-    app.delete(
-        "/api/v1/me/playlists/:id/collaborators/:userId",
+    app.delete("/me/playlists/:id/collaborators/:userId",
         async (req, reply) => {
             const r = req as AuthedRequest;
             await requireUser(r, reply);
@@ -854,7 +852,7 @@ export function registerPlaylistRoutes(
         },
     );
 
-    app.post("/api/v1/me/playlists/:id/leave", async (req, reply) => {
+    app.post("/me/playlists/:id/leave", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -885,7 +883,7 @@ export function registerPlaylistRoutes(
         return { ok: true };
     });
 
-    app.get("/api/v1/me/playlists/:id/activity", async (req, reply) => {
+    app.get("/me/playlists/:id/activity", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -912,7 +910,7 @@ export function registerPlaylistRoutes(
         return { items };
     });
 
-    app.get("/api/v1/share/playlists/:id", async (req, reply) => {
+    app.get("/share/playlists/:id", async (req, reply) => {
         const { id } = req.params as { id: string };
         const pl = await prisma.playlist.findUnique({
             where: { id },

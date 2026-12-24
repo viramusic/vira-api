@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { z } from "zod";
 import { logger } from "../config/logger.js";
+import { apiPath } from "../http/prefixes.js";
 import { getUserBySessionToken } from "../services/authService.js";
 import {
     deviceGone,
@@ -15,7 +16,7 @@ import {
     watchNowPlaying,
 } from "../services/nowPlayingService.js";
 
-export const PLAYBACK_SOCKET = "/api/v1/me/playback";
+export const PLAYBACK_SOCKET = apiPath("/me/playback");
 const HELLO_MS = 10_000;
 const PING_MS = 25_000; // also keeps proxies from dropping a quiet connection
 const RECHECK_MS = 5 * 60_000; // is this sign-in still good?

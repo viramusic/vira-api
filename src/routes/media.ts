@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { sendError, sendRouteError } from "../http/errors.js";
+import { apiPath } from "../http/prefixes.js";
 import { VIDEO_ID, onlyOnce, servedLocally } from "../http/requestUtils.js";
 import { resolvePlayback } from "../services/resolveService.js";
 import { findMusicVideo, getVideoStreams, openMedia } from "../services/videoService.js";
@@ -65,7 +66,7 @@ async function sendMedia(
 export function registerMediaRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get("/api/v1/video", async (req, reply) => {
+    app.get("/video", async (req, reply) => {
         const parsed = videoSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send({
@@ -85,7 +86,7 @@ export function registerMediaRoutes(
         }
     });
 
-    app.get("/api/v1/video/:videoId/stream", async (req, reply) => {
+    app.get("/video/:videoId/stream", async (req, reply) => {
         const { videoId } = req.params as { videoId: string };
         if (!VIDEO_ID.test(videoId))
             return reply.code(400).send({
@@ -106,7 +107,7 @@ export function registerMediaRoutes(
             return {
                 audioUrl: servedLocally(req)
                     ? streams.audioUrl
-                    : `/api/v1/video/${videoId}/sound${onlyOnce(req)}`,
+                    : apiPath(`/video/${videoId}/sound${onlyOnce(req)}`),
             };
         } catch (err) {
             return sendRouteError(req, reply, err, {
@@ -120,7 +121,7 @@ export function registerMediaRoutes(
     const songLink = async (id: string, fresh: boolean) =>
         (await resolvePlayback({ sourceUrl: `https://www.youtube.com/watch?v=${id}` }, fresh)).url;
 
-    app.get("/api/v1/video/:videoId/picture", async (req, reply) => {
+    app.get("/video/:videoId/picture", async (req, reply) => {
         try {
             return await sendMedia(
                 req,
@@ -131,7 +132,7 @@ export function registerMediaRoutes(
             return sendError(req, reply, err);
         }
     });
-    app.get("/api/v1/video/:videoId/sound", async (req, reply) => {
+    app.get("/video/:videoId/sound", async (req, reply) => {
         try {
             return await sendMedia(
                 req,
@@ -142,7 +143,7 @@ export function registerMediaRoutes(
             return sendError(req, reply, err);
         }
     });
-    app.get("/api/v1/audio/:videoId", async (req, reply) => {
+    app.get("/audio/:videoId", async (req, reply) => {
         try {
             return await sendMedia(req, reply, songLink);
         } catch (err) {

@@ -14,8 +14,7 @@ const lyricsSchema = z.object({
 export function registerLyricsRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get(
-        "/api/v1/lyrics",
+    app.get("/lyrics",
         { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const parsed = lyricsSchema.safeParse(req.query);

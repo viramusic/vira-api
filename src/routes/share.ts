@@ -9,7 +9,7 @@ import { monochromeProvider } from "../providers/monochrome.js";
 export function registerShareRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get("/api/v1/share/tracks/:videoId", async (req, reply) => {
+    app.get("/share/tracks/:videoId", async (req, reply) => {
         const { videoId } = req.params as { videoId: string };
         // Monochrome songs are shared as "mc." and their id, with ":" written as ".".
         if (/^mc\.[\w.-]{8,80}$/.test(videoId)) {

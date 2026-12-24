@@ -3,6 +3,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { env } from "../config/env.js";
+import { apiPath } from "../http/prefixes.js";
 
 /** Profile pictures people upload. Kept on the server's disk, outside git. */
 const DIR = path.resolve(
@@ -10,7 +11,7 @@ const DIR = path.resolve(
         fileURLToPath(new URL("../../uploads/avatars", import.meta.url)),
 );
 const NAME = /^[a-z0-9]{8,40}-[a-f0-9]{16}\.(jpg|png|webp)$/;
-export const AVATAR_PREFIX = "/api/v1/avatars/";
+export const AVATAR_PREFIX = apiPath("/avatars/");
 export const MAX_AVATAR_BYTES = 512 * 1024;
 
 const TYPES = {

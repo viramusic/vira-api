@@ -1,24 +1,32 @@
-import crypto from "node:crypto";
 import Fastify, { type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
-import swagger from "@fastify/swagger";
-import swaggerUi from "@fastify/swagger-ui";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { initCache } from "./cache/cache.js";
-import { connectDb, prisma } from "./db/prisma.js";
+import { connectDb } from "./db/prisma.js";
 import { errorResponse } from "./http/errors.js";
+import {
+    API_PREFIX,
+    EMAIL_PREFIX,
+    HOOKS_PREFIX,
+    LEGACY_API_PREFIX,
+} from "./http/prefixes.js";
 import { requestSession, requireUser } from "./middleware/auth.js";
 import { lavalink } from "./lavalink/client.js";
 import { warmYtDlp } from "./providers/ytDlpWorker.js";
-import { registerAccountRoutes } from "./routes/account.js";
-import { registerAdminRoutes } from "./routes/admin.js";
+import {
+    registerAccountRoutes,
+    registerEmailRoutes,
+} from "./routes/account.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerGitHubWebhook } from "./routes/githubWebhook.js";
 import { registerHealthRoutes } from "./routes/health.js";
-import { registerImportRoutes } from "./routes/imports.js";
+import {
+    registerImportRoutes,
+    registerLegacyImportRoutes,
+} from "./routes/imports.js";
 import { registerLibraryRoutes } from "./routes/library.js";
 import { registerListenRoutes } from "./routes/listen.js";
 import { registerLyricsRoutes } from "./routes/lyrics.js";
@@ -28,13 +36,12 @@ import { registerPlaybackSocket } from "./routes/playbackSocket.js";
 import { registerPlayerRoutes } from "./routes/player.js";
 import { registerPlaylistRoutes } from "./routes/playlists.js";
 import { registerResolveRoutes } from "./routes/resolve.js";
-import { registerSearchRoutes } from "./routes/search.js";
+import {
+    registerLegacySearchRoutes,
+    registerSearchRoutes,
+} from "./routes/search.js";
 import { registerShareRoutes } from "./routes/share.js";
 import { registerUpdateRoutes } from "./routes/updates.js";
-
-function hashKey(key: string) {
-    return crypto.createHash("sha256").update(key).digest("hex");
-}
 
 export async function buildServer() {
     const app = Fastify({
@@ -108,102 +115,45 @@ export async function buildServer() {
         timeWindow: "1 minute",
         keyGenerator: rateKey,
     });
-    await app.register(swagger, {
-        openapi: {
-            info: {
-                title: "Vira Music API",
-                version: "1.0.0",
-                description:
-                    "Unified music API for Vira (Jamendo, MusicBrainz, Lavalink).",
-            },
-            servers: [{ url: `http://localhost:${env.port}` }],
-            components: {
-                securitySchemes: {
-                    ApiKeyAuth: {
-                        type: "apiKey",
-                        in: "header",
-                        name: "x-api-key",
-                    },
-                },
-            },
+
+    // API routes declare paths relative to their scope; prefixes are set here and nowhere else.
+    await app.register(
+        (api) => {
+            registerAccountRoutes(api);
+            registerAuthRoutes(api);
+            registerHealthRoutes(api);
+            registerSearchRoutes(api);
+            registerCatalogRoutes(api);
+            registerResolveRoutes(api);
+            registerMediaRoutes(api);
+            registerLyricsRoutes(api);
+            registerPlayerRoutes(api);
+            registerLibraryRoutes(api);
+            registerMeRoutes(api);
+            registerPlaylistRoutes(api);
+            registerImportRoutes(api);
+            registerUpdateRoutes(api);
+            registerShareRoutes(api);
+            registerListenRoutes(api, requireUser);
         },
-    });
-    await app.register(swaggerUi, { routePrefix: "/docs" });
-
-    // Simple API key auth (optional by env; /admin always enforces API_SECRET inside its own handler).
-    app.addHook("preHandler", async (req, reply) => {
-        const path = String(
-            req.routeOptions?.url || (req.url || "").split("?")[0] || "",
-        );
-        if (
-            path === "/api/v1/health" ||
-            path === "/api/v1/live" ||
-            path.startsWith("/docs") ||
-            path.startsWith("/api/v1/auth") ||
-            // Admin routes check x-admin-secret themselves, so a fresh deployment can create its first API key.
-            path === "/api/v1/admin" ||
-            path.startsWith("/api/v1/admin/") ||
-            path === "/api/import/apple-music" ||
-            path.startsWith("/email/") ||
-            path.startsWith("/hooks/") // checked by its own signature
-        )
-            return;
-        if (!env.apiKeyRequired) return;
-        // A user session bearer token is the only thing allowed without an API key.
-        const auth = String(req.headers.authorization || "");
-        const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-        if (bearer && !req.headers["x-api-key"]) {
-            const session = await requestSession(req);
-            if (session) return;
-            return reply.code(401).send({
-                error: {
-                    code: "UNAUTHORIZED",
-                    message: "Invalid or expired session",
-                },
-            });
-        }
-        const key = (req.headers["x-api-key"] as string) || "";
-        if (!key)
-            return reply.code(401).send({
-                error: {
-                    code: "UNAUTHORIZED",
-                    message: "API key required",
-                },
-            });
-        const record = await prisma.apiKey
-            .findUnique({ where: { keyHash: hashKey(key) } })
-            .catch(() => null);
-        if (!record || !record.active || record.revokedAt)
-            return reply.code(401).send({
-                error: { code: "UNAUTHORIZED", message: "Invalid API key" },
-            });
-        await prisma.apiKey
-            .update({
-                where: { id: record.id },
-                data: { lastUsedAt: new Date() },
-            })
-            .catch(() => {});
-    });
-
-    registerAccountRoutes(app);
-    registerAuthRoutes(app);
-    registerHealthRoutes(app);
-    registerSearchRoutes(app);
-    registerCatalogRoutes(app);
-    registerResolveRoutes(app);
-    registerMediaRoutes(app);
-    registerLyricsRoutes(app);
-    registerPlayerRoutes(app);
-    registerLibraryRoutes(app);
-    registerMeRoutes(app);
-    registerPlaylistRoutes(app);
-    registerImportRoutes(app);
-    registerUpdateRoutes(app);
-    registerShareRoutes(app);
+        { prefix: API_PREFIX },
+    );
+    // Older app builds keep their existing /api/... addresses.
+    await app.register(
+        (legacy) => {
+            registerLegacySearchRoutes(legacy);
+            registerLegacyImportRoutes(legacy);
+        },
+        { prefix: LEGACY_API_PREFIX },
+    );
+    await app.register(registerEmailRoutes, { prefix: EMAIL_PREFIX });
+    await app.register(
+        async (hooks) => {
+            await registerGitHubWebhook(hooks);
+        },
+        { prefix: HOOKS_PREFIX },
+    );
     registerPlaybackSocket(app);
-    registerListenRoutes(app, requireUser);
-    await registerGitHubWebhook(app);
-    registerAdminRoutes(app);
 
     return app;
 }

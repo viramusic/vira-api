@@ -22,8 +22,7 @@ const EXPIRED = failure(
 export function registerPasswordResetRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.post(
-        "/api/v1/auth/forgot",
+    app.post("/auth/forgot",
         { config: { rateLimit: { max: 10, timeWindow: "10 minutes" } } },
         async (req, reply) => {
             const body = z
@@ -50,8 +49,7 @@ export function registerPasswordResetRoutes(
         },
     );
 
-    app.post(
-        "/api/v1/auth/reset/check",
+    app.post("/auth/reset/check",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const body = z
@@ -64,8 +62,7 @@ export function registerPasswordResetRoutes(
         },
     );
 
-    app.post(
-        "/api/v1/auth/reset",
+    app.post("/auth/reset",
         { config: { rateLimit: { max: 10, timeWindow: "10 minutes" } } },
         async (req, reply) => {
             const body = z

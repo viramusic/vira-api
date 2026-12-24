@@ -37,7 +37,7 @@ const badQuery = (message: string) => ({
 export function registerSearchRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get("/api/v1/search", async (req, reply) => {
+    app.get("/search", async (req, reply) => {
         const parsed = qSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send(badQuery(parsed.error.message));
@@ -64,7 +64,7 @@ export function registerSearchRoutes(
         };
     });
 
-    app.get("/api/v1/search/tracks", async (req, reply) => {
+    app.get("/search/tracks", async (req, reply) => {
         const parsed = qSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send(badQuery(parsed.error.message));
@@ -84,7 +84,7 @@ export function registerSearchRoutes(
         };
     });
 
-    app.get("/api/v1/search/artists", async (req, reply) => {
+    app.get("/search/artists", async (req, reply) => {
         const parsed = qSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send(badQuery(parsed.error.message));
@@ -101,7 +101,7 @@ export function registerSearchRoutes(
         };
     });
 
-    app.get("/api/v1/search/albums", async (req, reply) => {
+    app.get("/search/albums", async (req, reply) => {
         const parsed = qSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send(badQuery(parsed.error.message));
@@ -117,9 +117,13 @@ export function registerSearchRoutes(
             offset: parsed.data.offset,
         };
     });
+}
 
-    // Compatibility with existing Vira frontend (minimal, no frontend rebuild)
-    app.get("/api/search/tracks", async (req, reply) => {
+/** Older app builds still call /api/search/tracks and /api/tracks/trending. Mounted under LEGACY_API_PREFIX. */
+export function registerLegacySearchRoutes(
+    app: FastifyInstance<any, any, any, any>,
+) {
+    app.get("/search/tracks", async (req, reply) => {
         const parsed = qSchema.safeParse(req.query);
         if (!parsed.success)
             return reply.code(400).send(badQuery(parsed.error.message));
@@ -139,7 +143,7 @@ export function registerSearchRoutes(
         };
     });
 
-    app.get("/api/tracks/trending", async (req, reply) => {
+    app.get("/tracks/trending", async (req, reply) => {
         const query = z
             .object({
                 limit: z.coerce.number().int().min(1).max(50).default(20),

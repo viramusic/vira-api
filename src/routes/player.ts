@@ -37,7 +37,7 @@ function playerFailure(
 export function registerPlayerRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.post("/api/v1/player/play", RATE(30), async (req, reply) => {
+    app.post("/player/play", RATE(30), async (req, reply) => {
         const body = playerBody.safeParse(req.body);
         if (!body.success)
             return reply.code(400).send({
@@ -128,7 +128,7 @@ export function registerPlayerRoutes(
         }
     });
 
-    app.post("/api/v1/player/pause", RATE(60), async (req, reply) => {
+    app.post("/player/pause", RATE(60), async (req, reply) => {
         const body = playerBody.safeParse(req.body);
         if (!body.success)
             return reply.code(400).send({
@@ -149,7 +149,7 @@ export function registerPlayerRoutes(
         }
     });
 
-    app.post("/api/v1/player/resume", RATE(60), async (req, reply) => {
+    app.post("/player/resume", RATE(60), async (req, reply) => {
         const body = playerBody.safeParse(req.body);
         if (!body.success)
             return reply.code(400).send({
@@ -170,7 +170,7 @@ export function registerPlayerRoutes(
         }
     });
 
-    app.post("/api/v1/player/stop", RATE(60), async (req, reply) => {
+    app.post("/player/stop", RATE(60), async (req, reply) => {
         const body = playerBody.safeParse(req.body);
         if (!body.success)
             return reply.code(400).send({
@@ -191,7 +191,7 @@ export function registerPlayerRoutes(
         }
     });
 
-    app.post("/api/v1/player/seek", RATE(60), async (req, reply) => {
+    app.post("/player/seek", RATE(60), async (req, reply) => {
         const body = playerBody.safeParse(req.body);
         if (!body.success || typeof body.data.position !== "number")
             return reply.code(400).send({
@@ -215,7 +215,7 @@ export function registerPlayerRoutes(
         }
     });
 
-    app.post("/api/v1/player/volume", RATE(60), async (req, reply) => {
+    app.post("/player/volume", RATE(60), async (req, reply) => {
         const body = playerBody.safeParse(req.body);
         if (!body.success || typeof body.data.volume !== "number")
             return reply.code(400).send({
@@ -239,7 +239,7 @@ export function registerPlayerRoutes(
         }
     });
 
-    app.get("/api/v1/player/:guildId", RATE(120), async (req, reply) => {
+    app.get("/player/:guildId", RATE(120), async (req, reply) => {
         const { guildId } = req.params as { guildId: string };
         if (!/^[\w-]{1,100}$/.test(guildId))
             return reply.code(400).send({

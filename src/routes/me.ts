@@ -50,7 +50,7 @@ export function registerMeRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
     // My Mixes, the same on every device: today's mixes, and the artists to make any missing ones from.
-    app.get("/api/v1/me/mixes", async (req, reply) => {
+    app.get("/me/mixes", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -60,8 +60,7 @@ export function registerMeRoutes(
         ]);
         return { mixes, seeds };
     });
-    app.put(
-        "/api/v1/me/mixes",
+    app.put("/me/mixes",
         { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -79,7 +78,7 @@ export function registerMeRoutes(
         },
     );
 
-    app.get("/api/v1/me/onboarding", async (req, reply) => {
+    app.get("/me/onboarding", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -134,7 +133,7 @@ export function registerMeRoutes(
         };
     });
 
-    app.put("/api/v1/me/onboarding", async (req, reply) => {
+    app.put("/me/onboarding", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -204,7 +203,7 @@ export function registerMeRoutes(
         };
     });
 
-    app.get("/api/v1/me/settings", async (req, reply) => {
+    app.get("/me/settings", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -216,7 +215,7 @@ export function registerMeRoutes(
         return { settings };
     });
 
-    app.put("/api/v1/me/settings", async (req, reply) => {
+    app.put("/me/settings", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -251,7 +250,7 @@ export function registerMeRoutes(
     });
 
     // What's playing on the person's other devices (desktop app, web player).
-    app.get("/api/v1/me/now-playing", async (req, reply) => {
+    app.get("/me/now-playing", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -263,8 +262,7 @@ export function registerMeRoutes(
 
     // A live feed of the person's playback, so a device that's been taken over pauses at once
     // instead of on its next 10-second check-in. Server-sent events over a normal authed request.
-    app.get(
-        "/api/v1/me/now-playing/stream",
+    app.get("/me/now-playing/stream",
         { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -279,8 +277,7 @@ export function registerMeRoutes(
         },
     );
 
-    app.put(
-        "/api/v1/me/now-playing",
+    app.put("/me/now-playing",
         { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -303,7 +300,7 @@ export function registerMeRoutes(
     );
 
     // Display name, saved on the account so it follows the person to every device.
-    app.patch("/api/v1/me", async (req, reply) => {
+    app.patch("/me", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -365,8 +362,7 @@ export function registerMeRoutes(
     });
 
     // Profile pictures. The app shrinks the picture to a small square before sending it.
-    app.put(
-        "/api/v1/me/avatar",
+    app.put("/me/avatar",
         { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -409,7 +405,7 @@ export function registerMeRoutes(
         },
     );
 
-    app.delete("/api/v1/me/avatar", async (req, reply) => {
+    app.delete("/me/avatar", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -426,7 +422,7 @@ export function registerMeRoutes(
         return { profileImage: null };
     });
 
-    app.get("/api/v1/avatars/:name", async (req, reply) => {
+    app.get("/avatars/:name", async (req, reply) => {
         const file = await readAvatar((req.params as { name: string }).name);
         if (!file)
             return reply.code(404).send({

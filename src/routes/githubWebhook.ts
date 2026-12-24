@@ -291,7 +291,7 @@ export async function registerGitHubWebhook<L extends FastifyBaseLogger>(
         );
 
         scope.post(
-            "/hooks/github",
+            "/github",
             { config: { rateLimit: false } },
             async (req, reply) => {
                 const secret = env.github.webhookSecret;

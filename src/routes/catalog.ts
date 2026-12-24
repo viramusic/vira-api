@@ -7,7 +7,7 @@ import { searchTracks } from "../services/searchService.js";
 export function registerCatalogRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get("/api/v1/tracks/:id", async (req, reply) => {
+    app.get("/tracks/:id", async (req, reply) => {
         const { id } = req.params as { id: string };
         const track = await getTrackById(id);
         if (!track)
@@ -17,7 +17,7 @@ export function registerCatalogRoutes(
         return { item: track };
     });
 
-    app.get("/api/v1/tracks/:id/related", async (req, reply) => {
+    app.get("/tracks/:id/related", async (req, reply) => {
         const { id } = req.params as { id: string };
         const track = await getTrackById(id);
         if (!track)
@@ -34,7 +34,7 @@ export function registerCatalogRoutes(
 
     registerArtistCatalog(app);
 
-    app.get("/api/v1/artists/:id", async (req, reply) => {
+    app.get("/artists/:id", async (req, reply) => {
         const { id } = req.params as { id: string };
         const provider = getProvider(id.split(":")[0]);
         const item = await provider?.getArtist?.(id);
@@ -44,20 +44,20 @@ export function registerCatalogRoutes(
             });
         return { item };
     });
-    app.get("/api/v1/artists/:id/tracks", async (req, reply) => {
+    app.get("/artists/:id/tracks", async (req, reply) => {
         const { id } = req.params as { id: string };
         const provider = getProvider(id.split(":")[0]);
         const items = (await provider?.getArtistTracks?.(id, 50, 0)) ?? [];
         return { items };
     });
-    app.get("/api/v1/artists/:id/albums", async (req, reply) => {
+    app.get("/artists/:id/albums", async (req, reply) => {
         const { id } = req.params as { id: string };
         const provider = getProvider(id.split(":")[0]);
         const items = (await provider?.getArtistAlbums?.(id, 50, 0)) ?? [];
         return { items };
     });
 
-    app.get("/api/v1/albums/:id", async (req, reply) => {
+    app.get("/albums/:id", async (req, reply) => {
         const { id } = req.params as { id: string };
         const provider = getProvider(id.split(":")[0]);
         const item = await provider?.getAlbum?.(id);
@@ -67,7 +67,7 @@ export function registerCatalogRoutes(
             });
         return { item };
     });
-    app.get("/api/v1/albums/:id/tracks", async (req, reply) => {
+    app.get("/albums/:id/tracks", async (req, reply) => {
         const { id } = req.params as { id: string };
         const provider = getProvider(id.split(":")[0]);
         const items = (await provider?.getAlbumTracks?.(id, 100, 0)) ?? [];

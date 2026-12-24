@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
+import { apiPath } from "../http/prefixes.js";
 import { logger } from "../config/logger.js";
 import { passwordEmail, resetEmail, verifyEmail, type Mail } from "../emails/templates.js";
 
@@ -90,7 +91,7 @@ async function sendLink(p: Person, kind: LinkKind, mail: () => Mail): Promise<Se
 }
 
 export function sendVerification(p: Person): Promise<SendResult> {
-  const link = `${env.publicUrl}/api/v1/auth/verify?token=${encodeURIComponent(verifyToken(p))}`;
+  const link = `${env.publicUrl}${apiPath(`/auth/verify?token=${encodeURIComponent(verifyToken(p))}`)}`;
   return sendLink(p, "verify", () => verifyEmail({ link, email: p.email, hours: LINK_HOURS.verify }));
 }
 

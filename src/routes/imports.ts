@@ -60,8 +60,7 @@ export function registerImportRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
     // Generic playlist import by URL (Spotify supported, YouTube/SoundCloud via Lavalink)
-    app.post(
-        "/api/v1/import/playlist-url",
+    app.post("/import/playlist-url",
         { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
         async (req, reply) => {
         const body = z
@@ -220,8 +219,7 @@ export function registerImportRoutes(
     );
 
     // Spotify playlist import (returns metadata; playback resolved on demand)
-    app.get(
-        "/api/v1/import/spotify/playlist",
+    app.get("/import/spotify/playlist",
         { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
         async (req, reply) => {
         const schema = z.object({ url: z.string().min(1).max(2000) });
@@ -244,24 +242,29 @@ export function registerImportRoutes(
         }
     },
     );
+}
 
-    function loadImportedPlaylist(
-        parsedUrl: { source: ImportSource; url: string; playlistId: string },
-        refresh = false,
-    ) {
-        return cached(
-            `import:preview:${parsedUrl.source}:${parsedUrl.playlistId}`,
-            { ttl: 600, stale: 300, refresh },
-            () =>
-                importPlaylistFromUrl(parsedUrl.url, (u) =>
-                    lavalink.loadTracks(u),
-                ),
-        );
-    }
+function loadImportedPlaylist(
+    parsedUrl: { source: ImportSource; url: string; playlistId: string },
+    refresh = false,
+) {
+    return cached(
+        `import:preview:${parsedUrl.source}:${parsedUrl.playlistId}`,
+        { ttl: 600, stale: 300, refresh },
+        () =>
+            importPlaylistFromUrl(parsedUrl.url, (u) =>
+                lavalink.loadTracks(u),
+            ),
+    );
+}
 
-    // --- Apple Music playlist import ---
+// --- Apple Music playlist import ---
+/** Older app builds still call /api/import/apple-music... Mounted under LEGACY_API_PREFIX. */
+export function registerLegacyImportRoutes(
+    app: FastifyInstance<any, any, any, any>,
+) {
     app.post(
-        "/api/import/apple-music",
+        "/import/apple-music",
         {
             config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
         },
@@ -313,7 +316,7 @@ export function registerImportRoutes(
 
     // Creates the playlist on Vira, matching songs against the existing music DB. Streams NDJSON progress events.
     app.post(
-        "/api/import/apple-music/create",
+        "/import/apple-music/create",
         {
             config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
         },

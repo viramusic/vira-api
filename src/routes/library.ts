@@ -46,7 +46,7 @@ const historySchema = z.object({
 export function registerLibraryRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get("/api/v1/library/favorites", async (req, reply) => {
+    app.get("/library/favorites", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -70,8 +70,7 @@ export function registerLibraryRoutes(
         return { items };
     });
 
-    app.post(
-        "/api/v1/library/favorites",
+    app.post("/library/favorites",
         { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -121,7 +120,7 @@ export function registerLibraryRoutes(
         },
     );
 
-    app.delete("/api/v1/library/favorites/:id", async (req, reply) => {
+    app.delete("/library/favorites/:id", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -132,7 +131,7 @@ export function registerLibraryRoutes(
         return { ok: true };
     });
 
-    app.get("/api/v1/history", async (req, reply) => {
+    app.get("/history", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -153,8 +152,7 @@ export function registerLibraryRoutes(
         return { items };
     });
 
-    app.post(
-        "/api/v1/history",
+    app.post("/history",
         { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -226,7 +224,7 @@ export function registerLibraryRoutes(
         },
     );
 
-    app.delete("/api/v1/history", async (req, reply) => {
+    app.delete("/history", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;

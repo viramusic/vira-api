@@ -1,11 +1,12 @@
 import type { FastifyInstance } from "fastify";
+import { apiPath } from "../http/prefixes.js";
 import { isNewer, latestRelease, openRelease } from "../services/updateService.js";
 
 // App updates. The app only installs files signed with Vira's key, so this just has to hand them over.
 export function registerUpdateRoutes(
     app: FastifyInstance<any, any, any, any>,
 ) {
-    app.get("/api/v1/updates/:target/:arch/:version", async (req, reply) => {
+    app.get("/updates/:target/:arch/:version", async (req, reply) => {
         const { target, arch, version } = req.params as {
             target: string;
             arch: string;
@@ -22,11 +23,11 @@ export function registerUpdateRoutes(
             notes: release.notes,
             pub_date: release.date,
             signature: release.signature,
-            url: `${req.protocol}://${req.host}/api/v1/updates/download/${release.file}`,
+            url: `${req.protocol}://${req.host}${apiPath(`/updates/download/${release.file}`)}`,
         };
     });
 
-    app.get("/api/v1/updates/latest", async (_req, reply) => {
+    app.get("/updates/latest", async (_req, reply) => {
         const release = await latestRelease();
         if (!release)
             return reply.code(404).send({
@@ -39,11 +40,11 @@ export function registerUpdateRoutes(
             version: release.version,
             notes: release.notes,
             date: release.date,
-            url: `/api/v1/updates/download/${release.file}`,
+            url: apiPath(`/updates/download/${release.file}`),
         };
     });
 
-    app.get("/api/v1/updates/download/:file", async (req, reply) => {
+    app.get("/updates/download/:file", async (req, reply) => {
         const { file } = req.params as { file: string };
         const opened = await openRelease(file);
         if (!opened)

@@ -124,7 +124,7 @@ export function registerArtistCatalog<L extends FastifyBaseLogger>(
     >,
 ) {
     const id = z.string().regex(/^[1-9]\d{0,14}$/);
-    app.get("/api/v1/catalog/artist/photo", async (req, reply) => {
+    app.get("/catalog/artist/photo", async (req, reply) => {
         const parsed = z
             .object({ name: z.string().trim().min(1).max(180) })
             .safeParse(req.query);
@@ -144,7 +144,7 @@ export function registerArtistCatalog<L extends FastifyBaseLogger>(
                 .send({ error: { message: "Artist photo unavailable." } });
         }
     });
-    app.get("/api/v1/catalog/artist", async (req, reply) => {
+    app.get("/catalog/artist", async (req, reply) => {
         const parsed = z
             .union([
                 z.object({ id }),
@@ -174,7 +174,7 @@ export function registerArtistCatalog<L extends FastifyBaseLogger>(
                 });
         }
     });
-    app.get("/api/v1/catalog/releases/:id", async (req, reply) => {
+    app.get("/catalog/releases/:id", async (req, reply) => {
         const parsed = z.object({ id }).safeParse(req.params);
         if (!parsed.success)
             return reply

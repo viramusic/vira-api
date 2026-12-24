@@ -81,18 +81,18 @@ export function registerListenRoutes(
     });
 
     // Every device compares its clock with this one, so "1:03 at noon" means the same moment for all of them.
-    app.get("/api/v1/listen/clock", perMinute(60), async (_req, reply) =>
+    app.get("/listen/clock", perMinute(60), async (_req, reply) =>
         reply.header("Cache-Control", "no-store").send({ now: Date.now() }),
     );
 
-    app.post("/api/v1/listen", perMinute(10), async (req, reply) => {
+    app.post("/listen", perMinute(10), async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
         return { code: openRoom(r.user!) };
     });
 
-    app.put("/api/v1/listen/:code", perMinute(150), async (req, reply) => {
+    app.put("/listen/:code", perMinute(150), async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -119,8 +119,7 @@ export function registerListenRoutes(
     });
 
     // A guest adds songs to the host's queue.
-    app.post(
-        "/api/v1/listen/:code/queue",
+    app.post("/listen/:code/queue",
         perMinute(20),
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -171,7 +170,7 @@ export function registerListenRoutes(
         },
     );
 
-    app.delete("/api/v1/listen/:code", async (req, reply) => {
+    app.delete("/listen/:code", async (req, reply) => {
         const r = req as AuthedRequest;
         await requireUser(r, reply);
         if (reply.sent) return;
@@ -179,8 +178,7 @@ export function registerListenRoutes(
         return { ok: true };
     });
 
-    app.get(
-        "/api/v1/listen/:code/stream",
+    app.get("/listen/:code/stream",
         perMinute(30),
         async (req, reply) => {
             const r = req as AuthedRequest;
@@ -230,7 +228,7 @@ export function registerListenRoutes(
     );
 
     // Anyone with the link can see whose room it is, for the invite and its preview card.
-    app.get("/api/v1/share/listen/:code", async (req, reply) => {
+    app.get("/share/listen/:code", async (req, reply) => {
         const { code } = req.params as { code: string };
         const room = CODE.test(code) ? peekRoom(code) : null;
         return room
