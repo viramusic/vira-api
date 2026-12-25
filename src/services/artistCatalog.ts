@@ -7,22 +7,24 @@ import type {
 } from "fastify";
 import { z } from "zod";
 import { cached } from "../cache/cache.js";
+import { discover } from "./discover.js";
 
-type Artist = {
+export type Artist = {
     id: number;
     name: string;
     picture_big?: string;
     picture_medium?: string;
     picture_xl?: string;
 };
-type Album = {
+export type Album = {
     id: number;
     title: string;
     cover_big?: string;
     release_date: string;
     record_type: string;
+    genre_id?: number;
 };
-type Song = {
+export type Song = {
     id: number;
     title: string;
     artist: Artist;
@@ -30,9 +32,9 @@ type Song = {
     album?: Album;
     isrc?: string;
 };
-type Page<T> = { data: T[]; next?: string };
+export type Page<T> = { data: T[]; next?: string };
 
-async function catalog<T>(path: string): Promise<T> {
+export async function catalog<T>(path: string): Promise<T> {
     return cached(
         "deezer:v1:" + path,
         { ttl: 3600, stale: 86400 },
@@ -48,12 +50,12 @@ async function catalog<T>(path: string): Promise<T> {
     );
 }
 
-const artist = (a: Artist) => ({
+export const artist = (a: Artist) => ({
     id: a.id,
     name: a.name,
     image: a.picture_big || a.picture_medium || a.picture_xl || "",
 });
-const song = (t: Song) => ({
+export const song = (t: Song) => ({
     id: "deezer:" + t.id,
     title: t.title,
     artist: t.artist.name,
@@ -65,7 +67,7 @@ const song = (t: Song) => ({
 const key = (s: string) =>
     s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
-async function findArtist(name: string) {
+export async function findArtist(name: string) {
     const { data } = await catalog<Page<Artist>>(
         "search/artist?limit=20&q=" + encodeURIComponent(name),
     );
@@ -172,6 +174,27 @@ export function registerArtistCatalog<L extends FastifyBaseLogger>(
                             "Artist catalog unavailable. Try again shortly.",
                     },
                 });
+        }
+    });
+    app.get("/catalog/discover", async (req, reply) => {
+        const parsed = z
+            .object({
+                artist: z.preprocess(
+                    (v) => (Array.isArray(v) ? v : [v]),
+                    z.array(z.string().trim().min(1).max(180)).min(1).max(10),
+                ),
+            })
+            .safeParse(req.query);
+        if (!parsed.success)
+            return reply
+                .code(400)
+                .send({ error: { message: "Choose an artist." } });
+        try {
+            return await discover(parsed.data.artist);
+        } catch {
+            return reply
+                .code(502)
+                .send({ error: { message: "Suggestions unavailable." } });
         }
     });
     app.get("/catalog/releases/:id", async (req, reply) => {
